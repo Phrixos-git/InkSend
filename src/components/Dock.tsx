@@ -8,6 +8,7 @@ export type DockProps = {
   tool: Tool
   size: Size
   ocrOn: boolean
+  ocrBusy: boolean
   onTool: (t: Tool) => void
   onSize: (s: Size) => void
   onUndo: () => void
@@ -76,6 +77,7 @@ export function Dock({
   tool,
   size,
   ocrOn,
+  ocrBusy,
   onTool,
   onSize,
   onUndo,
@@ -169,7 +171,7 @@ export function Dock({
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={!ocrOn}
+          disabled={!ocrOn || ocrBusy}
           title="文字起こし (Ctrl+Shift+T)"
           onClick={onOcr}
         >

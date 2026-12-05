@@ -1,3 +1,13 @@
+/** Blob を data URL にする */
+export function toDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
 /** 透過 PNG を白い背景に重ねた PNG にする */
 export async function onWhite(png: Blob): Promise<Blob> {
   const img = await createImageBitmap(png);

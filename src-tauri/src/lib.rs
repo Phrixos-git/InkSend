@@ -1,9 +1,11 @@
 mod assets;
 mod clipboard;
 mod llm;
+mod ocr;
 mod secrets;
 mod storage;
 
+use ocr::Ocr;
 use secrets::Secrets;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -91,11 +93,59 @@ async fn llm_chat(
     llm::chat(&url, key, body).await
 }
 
+/// `llm_chat` run as the cancellable OCR job.
+#[tauri::command]
+async fn ocr_llm(
+    secrets: tauri::State<'_, Secrets>,
+    ocr: tauri::State<'_, Ocr>,
+    server_id: String,
+    url: String,
+    body: String,
+) -> Result<String, String> {
+    let key = secrets.get(&server_id);
+    ocr.run(async move { llm::chat(&url, key, body).await }).await
+}
+
+/// Read the PNG in the raw body with NDLOCR-Lite as the cancellable OCR job.
+/// The `x-resident: 1` header keeps the worker running between jobs.
+#[tauri::command]
+async fn ocr_ndl(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("画像のデータがありません".to_string());
+    };
+    let png = bytes.clone();
+    let resident = request.headers().get("x-resident").is_some_and(|value| value == "1");
+    let paths = ocr::NdlPaths {
+        project: app.path().resource_dir().map_err(|e| e.to_string())?.join("ndl"),
+        data: data_dir(&app)?,
+    };
+    let handle = app.clone();
+    app.state::<Ocr>()
+        .run(async move { ocr::read_ndl(&handle.state::<Ocr>(), &paths, &png, resident).await })
+        .await
+}
+
+#[tauri::command]
+fn cancel_ocr(ocr: tauri::State<'_, Ocr>) {
+    ocr.cancel();
+}
+
+#[tauri::command]
+fn stop_ndl(ocr: tauri::State<'_, Ocr>) {
+    ocr.stop_ndl();
+}
+
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), String> {
+    clipboard::copy_text(&text)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Secrets::default())
+        .manage(Ocr::default())
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
@@ -106,8 +156,20 @@ pub fn run() {
             set_api_key,
             delete_api_key,
             has_api_key,
-            llm_chat
+            llm_chat,
+            ocr_llm,
+            ocr_ndl,
+            cancel_ocr,
+            stop_ndl,
+            copy_text
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                let ocr = app.state::<Ocr>();
+                ocr.cancel();
+                ocr.stop_ndl();
+            }
+        });
 }

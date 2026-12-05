@@ -1,4 +1,4 @@
-//! Copying images to the system clipboard via `wl-copy` (wl-clipboard).
+//! Copying to the system clipboard via `wl-copy` (wl-clipboard).
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -7,8 +7,17 @@ const FAILED: &str = "クリップボードにコピーできませんでした"
 
 /// Send `bytes` (PNG data) to the clipboard as an `image/png` entry.
 pub fn copy_png(bytes: &[u8]) -> Result<(), String> {
+    copy(bytes, "image/png")
+}
+
+/// Send `text` to the clipboard as plain text.
+pub fn copy_text(text: &str) -> Result<(), String> {
+    copy(text.as_bytes(), "text/plain")
+}
+
+fn copy(bytes: &[u8], mime: &str) -> Result<(), String> {
     let mut child = Command::new("wl-copy")
-        .args(["--type", "image/png"])
+        .args(["--type", mime])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

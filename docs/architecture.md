@@ -28,7 +28,7 @@
 - Rust のコマンド
   - `load_state() -> Option<String>`: ファイルがなければ `None`
   - `save_state(json: String)`: 一時ファイルに書いてから名前を変えて置き換える。失敗しても前の `state.json` は残る
-- `state.json` の形は `{ tabs: Tab[], activeId, theme: "light" | "dark" | null, settings, docs: { [tabId]: document } }`(`settings` は「設定」の節)。`theme` が `null` なら OS の設定に従う。読み書きの変換は `src/lib/persist.ts` の純粋関数(`serialize` / `parse`)にまとめ、Vitest で確かめる。`parse` は形が合わなければ `null` を返し、`docs` にないタブは空のキャンバスとして扱う
+- `state.json` の形は `{ tabs: Tab[], activeId, theme: "light" | "dark" | null, settings, docs: { [tabId]: document }, ocr: { [tabId]: { text, engine, at } } }`(`settings` は「設定」、`ocr` は「文字起こし」の節)。`theme` が `null` なら OS の設定に従う。読み書きの変換は `src/lib/persist.ts` の純粋関数(`serialize` / `parse`)にまとめ、Vitest で確かめる。`parse` は形が合わなければ `null` を返し、`docs` にないタブは空のキャンバスとして扱う
 - フロントはストアの変更を受けて 500ms まとめてから保存する。保存に失敗したら通知を出す
 - 読み込んだ JSON が壊れていたら、そのファイルを `state.broken.json` に退避し、エラーを表示して空のタブ 1 つで始める
 
@@ -73,7 +73,7 @@
   - 画像の背景: 「画像コピー」と「文字起こし」をそれぞれ白 / 透過で選ぶ
   - NDLOCR-Lite の起動のしかた: 「文字起こしのたびに起動」/「常駐」
   - モデルプロバイダー: サーバーの追加・編集・削除(名前、URL、API キー)。サーバーの下にモデルを追加・削除し、モデルごとに effort を選び、接続テストを押せる。モデルはテンプレート(PaddleOCR-VL 0.9B、Qwen3-VL 4B、Qwen3-VL 8B、自分で入力)から作り、表示名、サーバー上のモデル名、指示文を直せる
-- 文字起こしで使うモデルの選択(`engine`)の画面は段階 4 で付ける
+- 文字起こしで使うモデルの選択(`engine`)は、文字起こしパネルの「使うモデル」で行う
 
 ## API キーと外部モデルへの送信
 
@@ -85,6 +85,40 @@
   - `llm_chat(server_id, url, body) -> String`: `<url>/v1/chat/completions` に `body`(JSON 文字列)を POST し、`choices[0].message.content` を返す。キーがあれば `Authorization: Bearer` を付ける。タイムアウトは 120 秒。2xx 以外はステータスと本文の先頭をエラーにする
 - 送る本文はフロントの純粋関数 `chatBody(model, imageDataUrl)`(`src/lib/settings.ts`)で作る: `model`、`messages`(指示文と画像の `image_url`)、`temperature: 0`。`effort` が `off` 以外なら `reasoning_effort`、`budget` があれば `reasoning_budget_tokens` を足す
 - 接続テスト: 「InkSend 123」と書いたサンプル画像(`src/lib/sample.ts` でキャンバスに描いて PNG にする)を送り、返ってきた文字に「123」が入っていれば成功とする
+
+## 文字起こし
+
+- 画面
+  - 文字起こしが ON のときだけ、キャンバスの右に幅 340px のパネル(`src/components/OcrPanel.tsx`)を出す。見出し「読み取ったテキスト」とタブ名、最後に読み取ったエンジンと時刻、「使うモデル」の選択(NDLOCR-Lite と、登録したサーバーの各モデル)、結果の欄(編集できる)、「結果を消す」、「テキストをコピー」
+  - 右下に進み具合(`src/components/OcrStatus.tsx`)。見た目はデモに合わせる
+- 結果の保存: `state.json` に `ocr: { [tabId]: { text, engine, at } }` を足す。`engine` は表示名、`at` は ISO 時刻。編集したらすぐ書き換えて自動保存する。タブを消したらその結果も消える(`serialize` が知らないタブの結果を落とす)。読み込み時の補正は `src/lib/persist.ts`
+- 実行の流れ(`src/App.tsx`)
+  1. 対象は画像コピーと同じ(選択中の図形、なければ全図形)。何もなければ「描画がありません」
+  2. `toImage` で PNG にし、`settings.ocrBg` が白なら白を敷く
+  3. エンジンで分ける
+     - 外部モデル: `chatBody` で本文を作り、`ocr_llm(serverId, url, body)` を呼ぶ
+     - NDLOCR-Lite: `ocr_ndl(png, resident)` を呼ぶ(「NDLOCR-Lite」の節)。`resident` は `settings.ndlMode` が常駐かどうか
+  4. 返った文字を前後の空白を除いて見る。空なら「文字を読み取れませんでした」を失敗として出し、前の結果を残す。空でなければ、実行を始めたタブの結果を置き換える。そのタブが消えていれば捨てる
+- 同時に動かせるのは 1 件。Rust 側は今の処理を 1 つだけ持ち(`tauri::async_runtime::spawn` したタスクの `AbortHandle`)、`cancel_ocr()` で止める。止めたタスクの子プロセスは `kill_on_drop` で終わる。止められた呼び出しは「中止しました」のエラーを返し、フロントは中止として扱う
+- フロントは処理ごとに番号を振り、今の番号と違う結果は捨てる
+- 中止するとき: 「中止」ボタン、文字起こしを OFF にしたとき、「使うモデル」を変えたとき(後の 2 つは通知を出す)
+- 進み具合の表示: タブ名、エンジン名、段階名(「画像を準備中」「サーバーに送信中」「NDLOCR-Lite で読み取り中」)。割合は測れないので出さず、動き続ける棒にする。完了は 4 秒で消え、別のタブで始めたものなら押すとそのタブへ移る。中止は 2.5 秒で消える。失敗は「閉じる」「再試行」を押すまで残る
+- テキストのコピーは Rust の `copy_text(text)`(`wl-copy --type text/plain`)
+- 段階名や結果の扱いなど、画面に依らない部分は `src/lib/ocr.ts` の純粋関数にして Vitest で確かめる
+- パネルの欄を手で直したら、そのタブの結果の `text` を書き換える。結果がまだなければ `engine` を「手入力」として作る。メタ行は「エンジン名・時刻(時:分)」、結果がなければ「まだ文字起こししていません」
+
+## NDLOCR-Lite
+
+- 中身は ndlocr-lite 2.0.0(CC BY 4.0)を呼ぶ小さな Python ワーカー。ファイルは `src-tauri/ndl/` に置き、Tauri のリソース(`bundle.resources`)としてアプリに入れる
+  - `pyproject.toml`: `ndlocr-lite==2.0.0` を固定。`uv.lock` も入れる
+  - `worker.py`: 検出器と 3 つの認識器を 1 回だけ読み込み、標準入力から画像のパスを 1 行ずつ受け取り、標準出力へ `{"text": ...}` か `{"error": ...}` を 1 行の JSON で返す。ライブラリの出力は標準エラーへ回す。透過の画像は白に重ねてから読む
+- 起動は `uv run --frozen --quiet --project <リソースのndl> <リソースのndl>/worker.py`。`UV_PROJECT_ENVIRONMENT` を app data dir の `ndl-venv` にして、仮想環境をリソースの外に作る。標準エラーは app data dir の `ndl.log` に書く
+- 初回は uv が依存パッケージを、ワーカーがモデル(約 157MB)を `~/.cache/ndlocr-lite/models/v2` へ落とす。2 回目からは通信しない。`uv` が見つからなければ「uv が見つかりません。NDLOCR-Lite を使うには uv を入れてください」を返す
+- Rust の `ocr_ndl(png, resident)`: PNG は生の本文で、`resident` はヘッダー `x-resident: 1` で渡す。PNG を一時ファイルに書いてワーカーにパスを渡し、1 行読んで返す。一時ファイルは終わったら消す(中止されても消す)
+  - 毎回起動(`resident` が偽): 1 件ごとに起動して、読み終えたら終わらせる
+  - 常駐: ワーカーを Rust の状態に 1 つ持ち、使い回す。使っている間は状態から取り出しておき、読み終えたら戻す。中止されたらそのワーカーは `kill_on_drop` で終わる(次は起動し直す)
+  - ワーカーが答えずに終わったら「NDLOCR-Lite が途中で終了しました。詳しくは ndl.log を見てください」
+- `stop_ndl()`: 常駐のワーカーを止める。フロントは、文字起こしを OFF にしたときと「使うモデル」を外部モデルに変えたときに呼ぶ。アプリの終了時(`RunEvent::Exit`)は Rust が止める
 
 ## 段階
 
