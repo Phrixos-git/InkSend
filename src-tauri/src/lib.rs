@@ -2,10 +2,12 @@ mod assets;
 mod clipboard;
 mod llm;
 mod ocr;
+mod pad;
 mod secrets;
 mod storage;
 
 use ocr::Ocr;
+use pad::Pad;
 use secrets::Secrets;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -140,12 +142,22 @@ fn copy_text(text: String) -> Result<(), String> {
     clipboard::copy_text(&text)
 }
 
+#[tauri::command]
+fn pad_status(pad: tauri::State<'_, Pad>) -> pad::Status {
+    pad.status()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Secrets::default())
         .manage(Ocr::default())
+        .manage(Pad::default())
+        .setup(|app| {
+            pad::start(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
@@ -161,7 +173,8 @@ pub fn run() {
             ocr_ndl,
             cancel_ocr,
             stop_ndl,
-            copy_text
+            copy_text,
+            pad_status
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -1,3 +1,5 @@
+import { type Pad, defaultPad, normalizePad } from './pad'
+
 export type Bg = 'white' | 'transparent'
 export type NdlMode = 'oneshot' | 'resident'
 export type Effort = 'off' | 'none' | 'low' | 'medium' | 'high'
@@ -24,6 +26,7 @@ export type Settings = {
   ndlMode: NdlMode
   engine: string
   servers: Server[]
+  pad: Pad
 }
 
 export const BGS: readonly Bg[] = ['white', 'transparent']
@@ -55,7 +58,7 @@ const budgetTokens = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
 export function defaultSettings(): Settings {
-  return { copyBg: 'white', ocrBg: 'white', ndlMode: 'oneshot', engine: 'ndl', servers: [] }
+  return { copyBg: 'white', ocrBg: 'white', ndlMode: 'oneshot', engine: 'ndl', servers: [], pad: defaultPad() }
 }
 
 export function newModel(id: string, key: string): Model {
@@ -138,5 +141,6 @@ export function normalizeSettings(x: unknown): Settings {
     ndlMode: oneOf(x.ndlMode, NDL_MODES, d.ndlMode),
     engine,
     servers,
+    pad: normalizePad(x.pad),
   }
 }

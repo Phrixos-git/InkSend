@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultPad } from './pad'
 import {
   chatBody,
   defaultSettings,
@@ -28,6 +29,7 @@ const valid = (): Settings => ({
   ndlMode: 'resident',
   engine: 'm1',
   servers: [{ id: 's1', name: 'PC', url: 'http://127.0.0.1:8080', models: [model()] }],
+  pad: { ...defaultPad(), ek1: { act: 'redo', mode: 'tap' } },
 })
 
 describe('defaults', () => {
@@ -38,6 +40,7 @@ describe('defaults', () => {
       ndlMode: 'oneshot',
       engine: 'ndl',
       servers: [],
+      pad: defaultPad(),
     })
   })
 
@@ -62,6 +65,10 @@ describe('normalizeSettings', () => {
 
   it('keeps valid settings', () => {
     expect(normalizeSettings(valid())).toEqual(valid())
+  })
+
+  it('normalizes the pad bindings', () => {
+    expect(normalizeSettings({ pad: { ek1: { act: 'copy', mode: 'hold' } } }).pad.ek1).toEqual({ act: 'copy', mode: 'tap' })
   })
 
   it('replaces unknown enum values', () => {

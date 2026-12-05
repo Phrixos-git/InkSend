@@ -222,8 +222,9 @@ AIとの会話で「UIのイメージ」「手書きの指示」を伝えるた�
 - 権限は udev ルールで、このタブレットのパッドだけをログイン中のユーザーに許可する(`TAG+="uaccess"`、ファイル名の番号は 73 未満)
   ```
   # /etc/udev/rules.d/70-inksend-wacom.rules
-  SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="xxxx", TAG+="uaccess"
+  SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="0375", TAG+="uaccess"
   ```
+  CTL-6100(Intuos M)の `idProduct` は `0375`(実機で確認。パッドは「Wacom Intuos M Pad」で、`BTN_0`〜`BTN_3` を持つ)
 - 権限がなくてもアプリは動く。ExpressKey だけが使えず、設定画面に「ExpressKey を使うには udev ルールが必要です」とルール例を表示する
 
 ### 8.7 ショートカットと表示
@@ -235,7 +236,7 @@ AIとの会話で「UIのイメージ」「手書きの指示」を伝えるた�
 - 同梱の NDLOCR-Lite が準備なしで動くか
 - 日本語手書きの精度と待ち時間、effort の有無の比較
 - WebKitGTK でサイドスイッチを区別できるか、筆圧が取れるか
-- パッドのボタンが evdev で `BTN_0`〜`BTN_3` として読めるか、CTL-6100 の `idProduct`
+- パッドのボタンが evdev で `BTN_0`〜`BTN_3` として読めるか(デバイスの情報では持っている。`idProduct` は `0375`)
 - WebKitGTK でクリップボードの画像を `paste` イベントから受け取れるか(だめなら Tauri のクリップボードプラグインで読む)
 
 ## 7. 出典

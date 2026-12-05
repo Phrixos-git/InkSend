@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { PAD_ACTS, PAD_BUTTONS, PAD_MODES, PadAct, PadMode, holdable, setAct } from "../lib/pad";
 import {
   Bg,
   EFFORTS,
@@ -22,6 +24,7 @@ type Props = {
 };
 
 type Draft = { id: string | null; name: string; url: string; key: string };
+type PadStatus = { state: "connected" | "missing" | "denied"; product: string | null };
 type Test = { state: "run" | "ok" | "ng"; msg: string };
 
 const uid = () => crypto.randomUUID();
@@ -69,6 +72,18 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
   const [openModel, setOpenModel] = useState<string | null>(null);
   const [tests, setTests] = useState<Record<string, Test>>({});
   const [template, setTemplate] = useState<Record<string, string>>({});
+  const [pad, setPad] = useState<PadStatus | null>(null);
+
+  // ExpressKey の状態を読み、変わったら追う
+  useEffect(() => {
+    let alive = true;
+    invoke<PadStatus>("pad_status").then((s) => alive && setPad(s));
+    const un = listen<PadStatus>("pad-status", (e) => setPad(e.payload));
+    return () => {
+      alive = false;
+      un.then((f) => f());
+    };
+  }, []);
 
   // 開いたときに API キーの有無を読む
   useEffect(() => {
@@ -96,6 +111,10 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
   }, [open, draft, onClose]);
 
   const set = (patch: Partial<SettingsT>) => onChange({ ...settings, ...patch });
+  const setBinding = (id: keyof SettingsT["pad"], act: PadAct, mode?: PadMode) => {
+    const b = setAct({ ...settings.pad[id], mode: mode ?? settings.pad[id].mode }, act);
+    set({ pad: { ...settings.pad, [id]: b } });
+  };
   const setServers = (servers: Server[], engine = settings.engine) => {
     const exists = servers.some((s) => s.models.some((m) => m.id === engine));
     onChange({ ...settings, servers, engine: exists ? engine : "ndl" });
@@ -250,6 +269,59 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
                 onChange={(v) => set({ ndlMode: v })}
               />
             </div>
+          </section>
+
+          <section>
+            <h3>ペンとタブレット</h3>
+            <p className="desc">Wacom CTL-6100 の ExpressKey とペンのサイドスイッチに操作を割り当てます。</p>
+            <div className="pad-rows">
+              {PAD_BUTTONS.map(({ id, label }) => {
+                const b = settings.pad[id];
+                return (
+                  <div className="pad-row" key={id}>
+                    <span>{label}</span>
+                    <select
+                      aria-label={`${label} の操作`}
+                      value={b.act}
+                      onChange={(e) => setBinding(id, e.target.value as PadAct)}
+                    >
+                      {PAD_ACTS.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label={`${label} の動き方`}
+                      value={b.mode}
+                      disabled={!holdable(b.act)}
+                      onChange={(e) => setBinding(id, b.act, e.target.value as PadMode)}
+                    >
+                      {PAD_MODES.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+            {pad && (
+              <div className="pad-note">
+                {pad.state === "connected" && <p>ExpressKey を使えます</p>}
+                {pad.state === "missing" && <p>タブレットが見つかりません。つなぐと自動で使えます</p>}
+                {pad.state === "denied" && (
+                  <>
+                    <p>ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。</p>
+                    <p>/etc/udev/rules.d/70-inksend-wacom.rules に次の 1 行を書きます。</p>
+                    <pre>{`SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="${pad.product || "0375"}", TAG+="uaccess"`}</pre>
+                    <p>書いたら、タブレットをつなぎ直すか、次を実行します。</p>
+                    <pre>sudo udevadm control --reload && sudo udevadm trigger</pre>
+                  </>
+                )}
+              </div>
+            )}
           </section>
 
           <section>

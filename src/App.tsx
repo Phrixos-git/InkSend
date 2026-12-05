@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   DefaultSizeStyle,
   Editor,
@@ -38,6 +39,7 @@ import {
   isCancelled,
   readReply,
 } from "./lib/ocr";
+import { Held, PadButton, PenEvent, PenState, nextSize, padStep, penStep } from "./lib/pad";
 import { Settings } from "./components/Settings";
 import { OcrPanel } from "./components/OcrPanel";
 import { OcrStatus, OcrStatusView } from "./components/OcrStatus";
@@ -53,6 +55,12 @@ type After =
 const uid = () => crypto.randomUUID();
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const TL_TOOL: Record<Tool, string> = { pen: "draw", eraser: "eraser", select: "select" };
+const PEN_TYPE: Record<string, PenEvent["type"]> = {
+  pointerdown: "down",
+  pointermove: "move",
+  pointerup: "up",
+  pointercancel: "cancel",
+};
 
 function makeStore(doc?: unknown): { store: TLStore; ok: boolean } {
   const store = createTLStore({ assets: assetStore });
@@ -378,8 +386,87 @@ export default function App() {
       : after;
 
   // ショートカット（文字入力中は効かない）
-  const keys = useRef({ undo, copy, ocr: () => {} });
-  keys.current = { undo, copy, ocr: () => void runOcr() };
+  // ExpressKey とサイドスイッチ（「押している間」に覚えた道具は held に持つ）
+  const held = useRef<Held>({});
+  const onPad = (button: PadButton, down: boolean) => {
+    const r = padStep(held.current, settings.pad, button, down, tool);
+    held.current = r.held;
+    const fx = r.effect;
+    if (!fx) return;
+    if (fx.kind === "tool") return setTool(fx.tool);
+    if (fx.act === "undo") undo();
+    else if (fx.act === "redo") activeEditor()?.redo();
+    else if (fx.act === "clear") clear();
+    else if (fx.act === "copy") void copy();
+    else if (fx.act === "ocr") {
+      if (ocrOn) void runOcr();
+      else say("文字起こしがオフです");
+    } else if (fx.act === "width") setSize(nextSize(size));
+  };
+
+  const keys = useRef({ undo, copy, ocr: () => {}, pad: onPad });
+  keys.current = { undo, copy, ocr: () => void runOcr(), pad: onPad };
+
+  useEffect(() => {
+    const un = listen<{ button: PadButton; down: boolean }>("pad", (e) =>
+      keys.current.pad(e.payload.button, e.payload.down),
+    );
+    return () => void un.then((f) => f());
+  }, []);
+
+  // ペンのサイドスイッチ。tldraw にはペン先の操作だけを渡す
+  useEffect(() => {
+    let st: PenState = { prev: 0, side: false };
+    let synthetic = false;
+    const on = (e: PointerEvent) => {
+      if (synthetic || e.pointerType !== "pen") return;
+      const r = penStep(st, { type: PEN_TYPE[e.type], button: e.button, buttons: e.buttons });
+      st = r.state;
+      for (const [b, down] of r.sides) keys.current.pad(b, down);
+      if (r.block) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      if (r.synth && e.target) {
+        const down = r.synth === "down";
+        synthetic = true;
+        e.target.dispatchEvent(
+          new PointerEvent(down ? "pointerdown" : "pointerup", {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            pointerId: e.pointerId,
+            pointerType: "pen",
+            isPrimary: e.isPrimary,
+            clientX: e.clientX,
+            clientY: e.clientY,
+            screenX: e.screenX,
+            screenY: e.screenY,
+            pressure: down ? e.pressure : 0,
+            tiltX: e.tiltX,
+            tiltY: e.tiltY,
+            button: 0,
+            buttons: down ? 1 : 0,
+            altKey: e.altKey,
+            ctrlKey: e.ctrlKey,
+            metaKey: e.metaKey,
+            shiftKey: e.shiftKey,
+          }),
+        );
+        synthetic = false;
+      }
+    };
+    const menu = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.("input, textarea")) e.preventDefault();
+    };
+    const types = Object.keys(PEN_TYPE);
+    for (const t of types) window.addEventListener(t, on as EventListener, true);
+    window.addEventListener("contextmenu", menu, true);
+    return () => {
+      for (const t of types) window.removeEventListener(t, on as EventListener, true);
+      window.removeEventListener("contextmenu", menu, true);
+    };
+  }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;

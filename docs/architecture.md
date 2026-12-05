@@ -63,7 +63,8 @@
     ocrBg: "white" | "transparent",      // 既定 white
     ndlMode: "oneshot" | "resident",     // 既定 oneshot(文字起こしのたびに起動して終了)
     engine: "ndl" | <モデルの id>,        // 既定 ndl。消えたモデルを指していたら ndl に戻す
-    servers: [{ id, name, url, models: [{ id, label, model, prompt, effort, budget }] }]
+    servers: [{ id, name, url, models: [{ id, label, model, prompt, effort, budget }] }],
+    pad: { ek1, ek2, ek3, ek4, sideLow, sideUp }   // 各 { act, mode }。「ペンとタブレットのボタン」の節
   }
   ```
 
@@ -72,6 +73,7 @@
 - シートの中身
   - 画像の背景: 「画像コピー」と「文字起こし」をそれぞれ白 / 透過で選ぶ
   - NDLOCR-Lite の起動のしかた: 「文字起こしのたびに起動」/「常駐」
+  - ペンとタブレット: 6 つのボタンの割り当てと ExpressKey の状態(「ペンとタブレットのボタン」の節)
   - モデルプロバイダー: サーバーの追加・編集・削除(名前、URL、API キー)。サーバーの下にモデルを追加・削除し、モデルごとに effort を選び、接続テストを押せる。モデルはテンプレート(PaddleOCR-VL 0.9B、Qwen3-VL 4B、Qwen3-VL 8B、自分で入力)から作り、表示名、サーバー上のモデル名、指示文を直せる
 - 文字起こしで使うモデルの選択(`engine`)は、文字起こしパネルの「使うモデル」で行う
 
@@ -119,6 +121,42 @@
   - 常駐: ワーカーを Rust の状態に 1 つ持ち、使い回す。使っている間は状態から取り出しておき、読み終えたら戻す。中止されたらそのワーカーは `kill_on_drop` で終わる(次は起動し直す)
   - ワーカーが答えずに終わったら「NDLOCR-Lite が途中で終了しました。詳しくは ndl.log を見てください」
 - `stop_ndl()`: 常駐のワーカーを止める。フロントは、文字起こしを OFF にしたときと「使うモデル」を外部モデルに変えたときに呼ぶ。アプリの終了時(`RunEvent::Exit`)は Rust が止める
+
+## ペンとタブレットのボタン
+
+- 割り当ては `settings.pad` に入れる。`{ ek1, ek2, ek3, ek4, sideLow, sideUp }` のそれぞれが `{ act, mode }`
+  - `act`: `pen` / `eraser` / `toggle`(ペン/消しゴム切り替え)/ `select` / `undo` / `redo` / `clear` / `copy` / `ocr` / `width`(線の太さを S→M→L→XL→S と送る)/ `none`
+  - `mode`: `tap`(押すたびに)/ `hold`(押している間)。`hold` は `pen` / `eraser` / `select` のときだけ。それ以外を読み込んだら `tap` に直す
+  - 型、既定値(spec 8.6 の表)、読み込み時の補正、押したときの動きは `src/lib/pad.ts` の純粋関数にまとめ、Vitest で確かめる
+- 押したときの動き(`padStep`)
+  - `tap`: 押したときに 1 回実行し、離したときは何もしない。`pen` / `eraser` / `select` は道具を切り替える
+  - `hold`: 押したら今の道具を覚えてその道具に切り替え、離したら覚えた道具に戻す。押している間に割り当てが変わっても、離したら戻す
+  - 文字起こしが OFF のときに `ocr` が来たら「文字起こしがオフです」と出す
+- 設定シートの「ペンとタブレット」: 6 つのボタンごとに「操作」と「動き方」を選ぶ(見た目はデモの `.pad-row`)。`hold` を選べない操作では「動き方」を選べなくする。ExpressKey の状態を 1 行で出す
+  - つながっている: 「ExpressKey を使えます」
+  - 見つからない: 「タブレットが見つかりません。つなぐと自動で使えます」
+  - 権限がない: 「ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。」と、ルール例と反映のしかた(`sudo udevadm control --reload && sudo udevadm trigger`、またはつなぎ直す)。ルール例の `idProduct` は見つけたパッドの値(見つからなければ `0375`)
+
+### サイドスイッチ
+
+- ペンのポインターイベントの `buttons` で読む。下のスイッチは中ボタン(`buttons` の 4)、上は右ボタン(2)。`pointerType` が `pen` のものだけを見る(マウスの右クリックや中ボタンには反応しない)
+- `window` のキャプチャ段階で `pointerdown` / `pointermove` / `pointerup` / `pointercancel` を見て、前回の `buttons` と比べてスイッチの押下と解放を `padStep` に渡す
+- tldraw には主ボタン(ペン先)の操作だけを渡す。判断は `src/lib/pad.ts` の純粋関数 `penStep` にまとめる
+  - スイッチで始まった `pointerdown`(`button` が 0 以外)は止める(tldraw の中ボタンでの移動や右クリックの処理をさせない)
+  - その後、スイッチを押したままペン先が付いたとき(`pointermove` で `buttons` に 1 が加わる)は、`button: 0` の `pointerdown` を作って同じ要素に送る。ペン先が離れたとき(1 が消える)は `pointerup` を作って送る。こうしないと、ブラウザはボタンの組み合わせの変化を `pointermove` でしか伝えないため、tldraw が線を描き始めない
+  - スイッチで始まった操作の最後の `pointerup` は、スイッチが離れたもの(`button` が 0 以外)なら止め、ペン先が離れたものなら通す
+- `contextmenu` は、入力欄(`input` / `textarea`)の上以外では出さない
+
+### ExpressKey
+
+- Rust の `src-tauri/src/pad.rs`。起動時にスレッドを 1 本立て、次をくり返す
+  1. `/sys/class/input/event*/device/` の `name` が「 Pad」で終わり、`id/vendor` が `056a` のものを探す(sysfs は権限なしで読める)。`id/product` も読む
+  2. 見つからなければ状態を「見つからない」にして 2 秒待つ
+  3. `/dev/input/eventN` を開く。権限がなければ状態を「権限がない」にして 2 秒待つ(ルールを入れた後に自動でつながる)
+  4. 開けたら状態を「つながっている」にし、`input_event`(64 ビットの Linux で 24 バイト)を読み続ける。`EV_KEY` の `BTN_0`〜`BTN_3` を `ek1`〜`ek4` にし、値 1 を押下、0 を解放として送る(2 のくり返しは捨てる)。読めなくなったら(抜いた、スリープから戻った)1 秒待って 1 に戻る
+- 押下は InkSend のウィンドウにフォーカスがあるときだけ送る。解放はいつも送る(`hold` を戻すため)
+- フロントへはイベント `pad`(`{ button, down }`)で送る。状態は `pad_status()` コマンドで読め、変わったらイベント `pad-status`(`{ state: "connected" | "missing" | "denied", product }`)で送る
+- デバイスの探し方、`input_event` の読み方、ボタンの対応は純粋な関数にして `cargo test` で確かめる(sysfs は一時ディレクトリに作った偽物で試す)
 
 ## 段階
 
