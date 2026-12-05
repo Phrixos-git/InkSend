@@ -24,13 +24,32 @@
 
 - 保存先は app data dir(`~/.local/share/local.inksend.app/`)
   - `state.json`: タブの並び、名前、選択中のタブ、テーマ、各タブの tldraw ドキュメント(`getSnapshot(store).document`)
-  - 貼った画像は後の段階で `assets/` に置き、`state.json` には参照だけを持つ
+  - `assets/`: 貼った画像のファイル。`state.json` の tldraw アセットは `src` に `inksend-asset:<ファイル名>` だけを持つ
 - Rust のコマンド
   - `load_state() -> Option<String>`: ファイルがなければ `None`
   - `save_state(json: String)`: 一時ファイルに書いてから名前を変えて置き換える。失敗しても前の `state.json` は残る
 - `state.json` の形は `{ tabs: Tab[], activeId, theme: "light" | "dark" | null, docs: { [tabId]: document } }`。`theme` が `null` なら OS の設定に従う。読み書きの変換は `src/lib/persist.ts` の純粋関数(`serialize` / `parse`)にまとめ、Vitest で確かめる。`parse` は形が合わなければ `null` を返し、`docs` にないタブは空のキャンバスとして扱う
 - フロントはストアの変更を受けて 500ms まとめてから保存する。保存に失敗したら通知を出す
 - 読み込んだ JSON が壊れていたら、そのファイルを `state.broken.json` に退避し、エラーを表示して空のタブ 1 つで始める
+
+## 画像
+
+- 貼り付け(`Ctrl+V`)とドロップは tldraw の標準処理に任せ、「画像を追加」はファイル選択から `editor.putExternalContent({ type: "files" })` に渡す
+- アセットの保存は自前の `TLAssetStore`(`src/lib/assets.ts`)
+  - `upload`: Rust の `save_asset(bytes, ext)` で `assets/<uuid>.<ext>` に書き、`inksend-asset:<ファイル名>` を返す
+  - `resolve`: `read_asset(name)` で読んだバイト列から blob URL を作って返す(同じオリジンなので書き出し時にキャンバスが汚染されない)。blob URL はファイル名ごとに使い回す
+  - 使われなくなったファイルは今は消さない
+- 置いた画像は、作成直後(`registerAfterCreateHandler("shape")`、`source === "user"`)に表示範囲の 80% に収まるよう縮小し、表示範囲の中央へ動かす
+- 消しゴムが画像に反応しないようにする
+  - `instance_page_state` の変更前フックで `erasingShapeIds` から画像を除く(消える予告の半透明表示も出ない)
+  - 念のため、消しゴム使用中は画像の削除を `registerBeforeDeleteHandler` で止める
+- クリア: 「画像も消す」が OFF なら画像以外、ON ならページ上の全図形を消す。`markHistoryStoppingPoint` を置いてから消すので `Ctrl+Z` で戻せる。チェックは React の状態だけに持ち、保存しない
+- 画像コピー
+  - 対象は選択中の図形、なければページ上の全図形
+  - `editor.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 })` で透過 PNG を作る。ダーク表示中でも線は明るい背景向けの色で書き出す
+  - 背景が白のときは、同じ大きさのキャンバスに白を塗ってから重ねる(`src/lib/png.ts`)
+  - クリップボードへの書き込みは Rust の `copy_png(bytes)`。Wayland では `wl-copy --type image/png` に標準入力で渡す
+  - 背景の設定(白 / 透過)は段階 3 の設定画面で付ける。それまでは白
 
 ## 段階
 
