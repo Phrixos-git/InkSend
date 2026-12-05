@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TLAssetStore } from "tldraw";
 
-const PREFIX = "inksend-asset:";
+const PREFIX = "asset:"; // tldraw の srcUrl 検証が通すプロトコル
 const EXT: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",

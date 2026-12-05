@@ -24,7 +24,7 @@
 
 - 保存先は app data dir(`~/.local/share/local.inksend.app/`)
   - `state.json`: タブの並び、名前、選択中のタブ、テーマ、各タブの tldraw ドキュメント(`getSnapshot(store).document`)
-  - `assets/`: 貼った画像のファイル。`state.json` の tldraw アセットは `src` に `inksend-asset:<ファイル名>` だけを持つ
+  - `assets/`: 貼った画像のファイル。`state.json` の tldraw アセットは `src` に `asset:<ファイル名>`(tldraw の検証が許すプロトコル) だけを持つ
 - Rust のコマンド
   - `load_state() -> Option<String>`: ファイルがなければ `None`
   - `save_state(json: String)`: 一時ファイルに書いてから名前を変えて置き換える。失敗しても前の `state.json` は残る
@@ -36,7 +36,7 @@
 
 - 貼り付け(`Ctrl+V`)とドロップは tldraw の標準処理に任せ、「画像を追加」はファイル選択から `editor.putExternalContent({ type: "files" })` に渡す
 - アセットの保存は自前の `TLAssetStore`(`src/lib/assets.ts`)
-  - `upload`: Rust の `save_asset(bytes, ext)` で `assets/<uuid>.<ext>` に書き、`inksend-asset:<ファイル名>` を返す
+  - `upload`: Rust の `save_asset(bytes, ext)` で `assets/<uuid>.<ext>` に書き、`asset:<ファイル名>`(tldraw の検証が許すプロトコル) を返す
   - `resolve`: `read_asset(name)` で読んだバイト列から blob URL を作って返す(同じオリジンなので書き出し時にキャンバスが汚染されない)。blob URL はファイル名ごとに使い回す
   - 使われなくなったファイルは今は消さない
 - 置いた画像は、作成直後(`registerAfterCreateHandler("shape")`、`source === "user"`)に表示範囲の 80% に収まるよう縮小し、表示範囲の中央へ動かす
