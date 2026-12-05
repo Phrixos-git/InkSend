@@ -1,7 +1,10 @@
 mod assets;
 mod clipboard;
+mod llm;
+mod secrets;
 mod storage;
 
+use secrets::Secrets;
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -51,17 +54,59 @@ fn copy_png(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     clipboard::copy_png(bytes)
 }
 
+/// Save an API key, treating an empty one as removal.
+/// Returns where it ended up: `"keyring"` or `"memory"`.
+#[tauri::command]
+fn set_api_key(
+    secrets: tauri::State<'_, Secrets>,
+    server_id: String,
+    key: String,
+) -> Result<String, String> {
+    if key.is_empty() {
+        secrets.delete(&server_id)?;
+        return Ok("keyring".to_string());
+    }
+    secrets.set(&server_id, &key).map(str::to_string)
+}
+
+#[tauri::command]
+fn delete_api_key(secrets: tauri::State<'_, Secrets>, server_id: String) -> Result<(), String> {
+    secrets.delete(&server_id)
+}
+
+#[tauri::command]
+fn has_api_key(secrets: tauri::State<'_, Secrets>, server_id: String) -> bool {
+    secrets.has(&server_id)
+}
+
+/// Send `body` to the server's chat completions endpoint with its stored key.
+#[tauri::command]
+async fn llm_chat(
+    secrets: tauri::State<'_, Secrets>,
+    server_id: String,
+    url: String,
+    body: String,
+) -> Result<String, String> {
+    let key = secrets.get(&server_id);
+    llm::chat(&url, key, body).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(Secrets::default())
         .invoke_handler(tauri::generate_handler![
             load_state,
             save_state,
             quarantine_state,
             save_asset,
             read_asset,
-            copy_png
+            copy_png,
+            set_api_key,
+            delete_api_key,
+            has_api_key,
+            llm_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
