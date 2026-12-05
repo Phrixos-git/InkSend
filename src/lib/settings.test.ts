@@ -30,6 +30,7 @@ const valid = (): Settings => ({
   engine: 'm1',
   servers: [{ id: 's1', name: 'PC', url: 'http://127.0.0.1:8080', models: [model()] }],
   pad: { ...defaultPad(), ek1: { act: 'redo', mode: 'tap' } },
+  fitTablet: false,
 })
 
 describe('defaults', () => {
@@ -41,6 +42,7 @@ describe('defaults', () => {
       engine: 'ndl',
       servers: [],
       pad: defaultPad(),
+      fitTablet: true,
     })
   })
 
@@ -69,6 +71,11 @@ describe('normalizeSettings', () => {
 
   it('normalizes the pad bindings', () => {
     expect(normalizeSettings({ pad: { ek1: { act: 'copy', mode: 'hold' } } }).pad.ek1).toEqual({ act: 'copy', mode: 'tap' })
+  })
+
+  it('keeps fitTablet only when it is a boolean', () => {
+    expect(normalizeSettings({ fitTablet: false }).fitTablet).toBe(false)
+    expect(normalizeSettings({ fitTablet: 'no' }).fitTablet).toBe(true)
   })
 
   it('replaces unknown enum values', () => {

@@ -27,6 +27,7 @@ export type Settings = {
   engine: string
   servers: Server[]
   pad: Pad
+  fitTablet: boolean
 }
 
 export const BGS: readonly Bg[] = ['white', 'transparent']
@@ -58,7 +59,7 @@ const budgetTokens = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
 export function defaultSettings(): Settings {
-  return { copyBg: 'white', ocrBg: 'white', ndlMode: 'oneshot', engine: 'ndl', servers: [], pad: defaultPad() }
+  return { copyBg: 'white', ocrBg: 'white', ndlMode: 'oneshot', engine: 'ndl', servers: [], pad: defaultPad(), fitTablet: true }
 }
 
 export function newModel(id: string, key: string): Model {
@@ -142,5 +143,6 @@ export function normalizeSettings(x: unknown): Settings {
     engine,
     servers,
     pad: normalizePad(x.pad),
+    fitTablet: typeof x.fitTablet === 'boolean' ? x.fitTablet : d.fitTablet,
   }
 }

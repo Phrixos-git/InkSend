@@ -307,6 +307,21 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
                 );
               })}
             </div>
+            <div className="opt">
+              <div className="l">
+                タブレットの範囲をこのウィンドウに合わせる
+                <small>Hyprland で、InkSend を使っている間だけ合わせます。縦横の比はウィンドウに合わせます</small>
+              </div>
+              <Seg
+                name="fitTablet"
+                value={settings.fitTablet ? "on" : "off"}
+                options={[
+                  ["on", "オン"],
+                  ["off", "オフ"],
+                ]}
+                onChange={(v) => set({ fitTablet: v === "on" })}
+              />
+            </div>
             {pad && (
               <div className="pad-note">
                 {pad.state === "connected" && <p>ExpressKey とサイドスイッチを使えます</p>}

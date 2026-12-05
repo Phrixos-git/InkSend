@@ -5,9 +5,11 @@ mod ocr;
 mod pad;
 mod secrets;
 mod storage;
+mod tablet;
 
 use ocr::Ocr;
 use pad::Pad;
+use tablet::Tablet;
 use secrets::Secrets;
 use std::path::PathBuf;
 use tauri::Manager;
@@ -147,6 +149,12 @@ fn pad_status(pad: tauri::State<'_, Pad>) -> pad::Status {
     pad.status()
 }
 
+/// Turn the tablet-to-window mapping on or off (Hyprland only).
+#[tauri::command]
+fn fit_tablet(tablet: tauri::State<'_, Tablet>, on: bool) {
+    tablet.set_on(on);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -154,8 +162,10 @@ pub fn run() {
         .manage(Secrets::default())
         .manage(Ocr::default())
         .manage(Pad::default())
+        .manage(Tablet::default())
         .setup(|app| {
             pad::start(app.handle().clone());
+            tablet::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -174,7 +184,8 @@ pub fn run() {
             cancel_ocr,
             stop_ndl,
             copy_text,
-            pad_status
+            pad_status,
+            fit_tablet
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
@@ -183,6 +194,9 @@ pub fn run() {
                 let ocr = app.state::<Ocr>();
                 ocr.cancel();
                 ocr.stop_ndl();
+                let tablet = app.state::<Tablet>();
+                tablet.set_on(false);
+                tablet.reset();
             }
         });
 }

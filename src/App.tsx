@@ -176,6 +176,13 @@ export default function App() {
     editors.current.forEach((ed) => ed.setColorMode(resolved));
   }, [theme, resolved]);
 
+  // タブレットの範囲をウィンドウに合わせる（Hyprland のときだけ Rust 側が働く）
+  const loaded = tabs !== null;
+  const fitTablet = settings.fitTablet;
+  useEffect(() => {
+    if (loaded) invoke("fit_tablet", { on: fitTablet }).catch(() => {});
+  }, [loaded, fitTablet]);
+
   // 自動保存（500ms まとめ）。失敗しても前回のファイルは残る
   useEffect(() => {
     if (!tabs) return;

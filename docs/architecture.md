@@ -7,6 +7,7 @@
 - Tauri v2(Rust)+ React 19 + TypeScript + Vite + tldraw 5
 - パッケージ管理は pnpm。フロントのテストは Vitest、Rust のテストは `cargo test`
 - 見た目はデモ(`docs/design-demo.html`)に合わせる。色は温かい無彩色のトークンとアクセント 1 色(琥珀)、書体は IBM Plex Sans JP
+- `src-tauri/src/main.rs` は起動の最初に、`WEBKIT_DISABLE_DMABUF_RENDERER` が未設定なら `1` にする。WebKitGTK の DMA-BUF 描画では、クリアした線の一部が画面に残るため(実機の AMD GPU と Hyprland で確認)
 
 ## 画面
 
@@ -64,7 +65,8 @@
     ndlMode: "oneshot" | "resident",     // 既定 oneshot(文字起こしのたびに起動して終了)
     engine: "ndl" | <モデルの id>,        // 既定 ndl。消えたモデルを指していたら ndl に戻す
     servers: [{ id, name, url, models: [{ id, label, model, prompt, effort, budget }] }],
-    pad: { ek1, ek2, ek3, ek4, sideLow, sideUp }   // 各 { act, mode }。「ペンとタブレットのボタン」の節
+    pad: { ek1, ek2, ek3, ek4, sideLow, sideUp },  // 各 { act, mode }。「ペンとタブレットのボタン」の節
+    fitTablet: boolean                             // 既定 true。「タブレットの範囲」の節
   }
   ```
 
@@ -73,7 +75,7 @@
 - シートの中身
   - 画像の背景: 「画像コピー」と「文字起こし」をそれぞれ白 / 透過で選ぶ
   - NDLOCR-Lite の起動のしかた: 「文字起こしのたびに起動」/「常駐」
-  - ペンとタブレット: 6 つのボタンの割り当てと ExpressKey の状態(「ペンとタブレットのボタン」の節)
+  - ペンとタブレット: 6 つのボタンの割り当てと ExpressKey の状態(「ペンとタブレットのボタン」の節)、「タブレットの範囲をこのウィンドウに合わせる」の オン / オフ(「タブレットの範囲」の節)
   - モデルプロバイダー: サーバーの追加・編集・削除(名前、URL、API キー)。サーバーの下にモデルを追加・削除し、モデルごとに effort を選び、接続テストを押せる。モデルはテンプレート(PaddleOCR-VL 0.9B、Qwen3-VL 4B、Qwen3-VL 8B、自分で入力)から作り、表示名、サーバー上のモデル名、指示文を直せる
 - 文字起こしで使うモデルの選択(`engine`)は、文字起こしパネルの「使うモデル」で行う
 
@@ -159,6 +161,18 @@
 - 押下は InkSend のウィンドウにフォーカスがあるときだけ送る。解放はいつも送る(`hold` を戻すため)
 - フロントへはイベント `pad`(`{ button, down }`)で送る。状態は `pad_status()` コマンドで読め、変わったらイベント `pad-status`(`{ state: "connected" | "missing" | "denied", product }`)で送る
 - デバイスの探し方、`input_event` の読み方、ボタンの対応は純粋な関数にして `cargo test` で確かめる(sysfs は一時ディレクトリに作った偽物で試す)
+
+### タブレットの範囲
+
+- Rust の `src-tauri/src/tablet.rs`。Hyprland(環境変数 `HYPRLAND_INSTANCE_SIGNATURE` がある)のときだけ、起動時にスレッドを 1 本立てる
+- Hyprland とは制御ソケット(`$XDG_RUNTIME_DIR/hypr/<署名>/.socket.sock`)で話す。要求を書き、閉じられるまで応答を読む(`hyprctl` と同じ)
+- スレッドは 300ms ごとに、あるべき状態を求め、前に当てた状態と違うときだけ当て直す
+  - あるべき状態: 設定がオンで、`j/activewindow` の `pid` が自分のプロセスなら、そのウィンドウの `at` と `size`(論理座標)と、タブレットの一覧。それ以外は「当てない」
+  - タブレットの一覧は `devices`(テキスト)の `Tablets:` から、名前が `wacom-` で始まり `size: <幅>x<高さ>mm` を持つものを読む
+- 当てるときは、タブレットごとに `eval` で Lua の `hl.device({ name, output = "", absolute_region_position = true, region_position, region_size, active_area_position, active_area_size })` を送る。範囲はウィンドウの位置と大きさ。使う面は、タブレットの面からウィンドウと同じ縦横比の最大の長方形を中央で切り出す(mm)
+- 戻すときは、前に当てたタブレットに `output = ""`、`absolute_region_position = false`、`region_position` と `region_size` を `{0, 0}`、`active_area_position` を `{0, 0}`、`active_area_size` を面の大きさにして送る(Hyprland は `active_area_size` が 0 だと前の値を残すため、面全体を指定する)
+- フロントは設定を読み込んだ後と `fitTablet` が変わったときに `fit_tablet(on)` を呼ぶ。アプリの終了時(`RunEvent::Exit`)は Rust が戻す
+- 縦横比の切り出し、`devices` と `j/activewindow` の読み方、Lua の文の組み立ては純粋な関数にして `cargo test` で確かめる
 
 ## 段階
 
