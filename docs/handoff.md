@@ -27,7 +27,7 @@
 | 2 画像 | 貼り付け・ドロップ・「画像を追加」、消しゴムで消えない画像、「画像も消す」、PNG コピー（`wl-copy`） | 423d469, 44dce50, 78756ac |
 | 3 設定 | 設定シート（画像の背景、NDLOCR-Lite の起動のしかた、モデルプロバイダー、接続テスト）、API キーを OS の資格情報ストアへ（使えなければメモリ） | b317e4d, b278c35 |
 | 4 文字起こし | OCR パネル、状態表示、外部モデルと NDLOCR-Lite での文字起こし、テキストのコピー | 94f83ce |
-| 5 タブレット（確認待ち） | ExpressKey とサイドスイッチの割り当て、設定シートの「ペンとタブレット」、udev ルールの案内 | 7e1a3c3 |
+| 5 タブレット（確認待ち） | ExpressKey とサイドスイッチの割り当て、設定シートの「ペンとタブレット」、udev ルールの案内、タブレットの範囲をウィンドウに合わせる | 7e1a3c3, fdba097, e92db73 |
 
 段階 1〜3 は、利用者が実機で確認済みです。
 
@@ -44,13 +44,15 @@
 
 ## 段階 5（タブレット）
 
-実装は済み（7e1a3c3）。利用者の実機確認はまだです。仕様は `docs/spec.md` 8.6、設計は `docs/architecture.md` の「ペンとタブレットのボタン」。
+実装は済み（7e1a3c3、fdba097、e92db73）。仕様は `docs/spec.md` 8.6、設計は `docs/architecture.md` の「ペンとタブレットのボタン」。
 
-- 割り当て: `src/lib/pad.ts`（型、既定値、補正、`padStep`、`penStep`）、`settings.pad`。設定シートの「ペンとタブレット」で 6 つのボタンの「操作」と「動き方」を選び、ExpressKey の状態（使える / 見つからない / udev ルールが要る）を出す
-- サイドスイッチ: `src/App.tsx` が `window` のキャプチャ段階でペンのポインターイベントを見る。スイッチで始まった押下は tldraw に渡さず、スイッチを押したままペン先が付いたら主ボタンの押下を作って送る。右クリックメニューは入力欄の上以外で出さない
-- ExpressKey: `src-tauri/src/pad.rs` のスレッドが sysfs で「… Pad」（vendor 056a）を探し、`/dev/input/eventN` を読む。イベント `pad` と `pad-status`、コマンド `pad_status`
-- この環境のタブレットは Intuos M（product `0375`、パッドは BTN_0〜BTN_3）。udev ルールが未設定のため、ExpressKey は今「権限がない」状態
-- 実機で確かめること: WebKitGTK でサイドスイッチの `buttons` が仕様どおり（下=4、上=2）に来るか、スイッチを押したままペン先で描けるか、udev ルールを入れた後に ExpressKey が自動でつながるか
+- 割り当て: `src/lib/pad.ts`（型、既定値、補正、`padStep`、`penStep`）、`settings.pad`。設定シートの「ペンとタブレット」で 6 つのボタンの「操作」と「動き方」を選び、状態（使える / 見つからない / udev ルールが要る）を出す
+- ExpressKey とサイドスイッチ: `src-tauri/src/pad.rs` がパッドとペンの evdev を 1 スレッドずつで読む。WebKitGTK はペンを `pointerType: "mouse"` として渡し、上のスイッチを届けないため（実機で確認）。フロントは主ボタン以外の押下を tldraw に渡さない（`penStep`）
+- タブレットの範囲: `src-tauri/src/tablet.rs`。Hyprland のとき、InkSend にフォーカスがある間だけ、制御ソケット経由の Lua `hl.device` でタブレットをウィンドウに対応させる（縦横比はタブレット面を中央で切り出して合わせる）。設定 `fitTablet`（既定オン）、コマンド `fit_tablet`
+- クリアした線が画面に残る件は WebKitGTK の DMA-BUF 描画が原因。`main.rs` で `WEBKIT_DISABLE_DMABUF_RENDERER=1` を既定にした
+- この環境のタブレットは Intuos M（product `0375`）。udev ルールは利用者が入れ済み
+- 利用者の確認済み: 設定の表示と保存、ExpressKey、サイドスイッチ（下=消しゴム、上=元に戻す）、通常の描画、クリア後の表示
+- 確認待ち: タブレットの範囲をウィンドウに合わせる機能（e92db73）
 
 ## 実機で確かめること（spec 8.8）
 
