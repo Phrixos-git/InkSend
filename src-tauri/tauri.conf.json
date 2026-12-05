@@ -12,9 +12,9 @@
   "app": {
     "windows": [
       {
-        "title": "inksend",
-        "width": 800,
-        "height": 600
+        "title": "InkSend",
+        "width": 1280,
+        "height": 820
       }
     ],
     "security": {
