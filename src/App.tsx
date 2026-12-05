@@ -58,7 +58,7 @@ function setupImages(ed: Editor) {
     return ids.length === next.erasingShapeIds.length ? next : { ...next, erasingShapeIds: ids };
   });
   ed.sideEffects.registerBeforeDeleteHandler("shape", (shape) => {
-    if (shape.type === "image" && ed.isIn("eraser.erasing")) return false; // 消しゴムでは消さない
+    if (shape.type === "image" && ed.isInAny("eraser.pointing", "eraser.erasing")) return false; // 消しゴムでは消さない
   });
 }
 

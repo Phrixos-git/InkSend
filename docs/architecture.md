@@ -42,7 +42,7 @@
 - 置いた画像は、作成直後(`registerAfterCreateHandler("shape")`、`source === "user"`)に表示範囲の 80% に収まるよう縮小し、表示範囲の中央へ動かす
 - 消しゴムが画像に反応しないようにする
   - `instance_page_state` の変更前フックで `erasingShapeIds` から画像を除く(消える予告の半透明表示も出ない)
-  - 念のため、消しゴムで消している最中(`eraser.erasing`)は画像の削除を `registerBeforeDeleteHandler` で止める。元に戻すやクリアによる削除は止めない
+  - 念のため、消しゴムで消している最中(`eraser.pointing` / `eraser.erasing`)は画像の削除を `registerBeforeDeleteHandler` で止める。元に戻すやクリアによる削除は止めない
 - 貼った画像の縮小と中央寄せは、ユーザー操作で新しく作られた画像だけに行う(やり直しで再作成された画像は動かさない)
 - クリア: 「画像も消す」が OFF なら画像以外、ON ならページ上の全図形を消す。`markHistoryStoppingPoint` を置いてから消すので `Ctrl+Z` で戻せる。チェックは React の状態だけに持ち、保存しない
 - 画像コピー
