@@ -123,71 +123,67 @@ describe('padStep', () => {
 })
 
 describe('penStep', () => {
-  const start: PenState = { prev: 0, side: false }
+  const start: PenState = { side: false, tip: false }
   const ev = (type: 'down' | 'move' | 'up' | 'cancel', button: number, buttons: number) => ({ type, button, buttons })
 
   it('passes a plain stroke with the tip', () => {
     let r = penStep(start, ev('down', 0, 1))
-    expect(r).toEqual({ state: { prev: 1, side: false }, sides: [], block: false, synth: null })
+    expect(r).toEqual({ state: start, block: false, synth: null })
     r = penStep(r.state, ev('move', -1, 1))
-    expect(r.block).toBe(false)
+    expect(r).toEqual({ state: start, block: false, synth: null })
     r = penStep(r.state, ev('up', 0, 0))
-    expect(r).toEqual({ state: start, sides: [], block: false, synth: null })
+    expect(r).toEqual({ state: start, block: false, synth: null })
   })
 
-  it('reports side switches by buttons bits', () => {
+  it('blocks presses of other buttons, also from a mouse', () => {
     let r = penStep(start, ev('down', 1, 4))
-    expect(r.sides).toEqual([['sideLow', true]])
+    expect(r).toEqual({ state: { side: true, tip: false }, block: true, synth: null })
+    r = penStep(r.state, ev('up', 1, 0))
+    expect(r).toEqual({ state: start, block: true, synth: null })
+    r = penStep(start, ev('down', 2, 2))
     expect(r.block).toBe(true)
-    r = penStep(r.state, ev('move', 2, 6))
-    expect(r.sides).toEqual([['sideUp', true]])
-    r = penStep(r.state, ev('move', 1, 2))
-    expect(r.sides).toEqual([['sideLow', false]])
-    r = penStep(r.state, ev('up', 2, 0))
-    expect(r.sides).toEqual([['sideUp', false]])
-    expect(r.block).toBe(true)
-    expect(r.state).toEqual(start)
   })
 
-  it('synthesizes tip down and up while a side switch is held', () => {
+  it('follows what WebKitGTK sends for a tip stroke with the side switch held', () => {
+    let r = penStep(start, ev('down', 1, 4))
+    r = penStep(r.state, ev('move', -1, 0))
+    expect(r).toEqual({ state: { side: true, tip: false }, block: false, synth: null })
+    r = penStep(r.state, ev('move', 0, 1))
+    expect(r).toEqual({ state: { side: true, tip: true }, block: false, synth: 'down' })
+    r = penStep(r.state, ev('move', -1, 1))
+    expect(r.synth).toBeNull()
+    r = penStep(r.state, ev('up', 0, 0))
+    expect(r).toEqual({ state: { side: true, tip: false }, block: false, synth: null })
+    r = penStep(r.state, ev('up', 1, 0))
+    expect(r).toEqual({ state: start, block: true, synth: null })
+  })
+
+  it('synthesizes the tip release when it shows up in a move', () => {
     let r = penStep(start, ev('down', 1, 4))
     r = penStep(r.state, ev('move', 0, 5))
     expect(r.synth).toBe('down')
-    expect(r.block).toBe(false)
-    r = penStep(r.state, ev('move', -1, 5))
-    expect(r.synth).toBeNull()
     r = penStep(r.state, ev('move', 0, 4))
-    expect(r.synth).toBe('up')
-    r = penStep(r.state, ev('up', 1, 0))
-    expect(r.block).toBe(true)
-    expect(r.sides).toEqual([['sideLow', false]])
+    expect(r).toEqual({ state: { side: true, tip: false }, block: false, synth: 'up' })
   })
 
-  it('passes the final tip release when the side switch was released first', () => {
+  it('synthesizes the tip release when the side switch ends the session first', () => {
     let r = penStep(start, ev('down', 1, 4))
     r = penStep(r.state, ev('move', 0, 5))
-    r = penStep(r.state, ev('move', 1, 1))
-    expect(r.sides).toEqual([['sideLow', false]])
-    expect(r.synth).toBeNull()
-    r = penStep(r.state, ev('up', 0, 0))
-    expect(r.block).toBe(false)
-    expect(r.synth).toBeNull()
-    expect(r.state).toEqual(start)
+    r = penStep(r.state, ev('up', 1, 0))
+    expect(r).toEqual({ state: start, block: true, synth: 'up' })
   })
 
-  it('does not block side presses during a tip stroke', () => {
+  it('ignores other buttons during a tip stroke', () => {
     let r = penStep(start, ev('down', 0, 1))
     r = penStep(r.state, ev('move', 1, 5))
-    expect(r).toMatchObject({ sides: [['sideLow', true]], block: false, synth: null })
-    r = penStep(r.state, ev('move', 1, 1))
-    r = penStep(r.state, ev('up', 0, 0))
-    expect(r.block).toBe(false)
+    expect(r).toEqual({ state: start, block: false, synth: null })
   })
 
-  it('releases everything on cancel', () => {
+  it('resets on cancel and on the next press', () => {
     let r = penStep(start, ev('down', 1, 4))
     r = penStep(r.state, ev('cancel', -1, 0))
-    expect(r.sides).toEqual([['sideLow', false]])
-    expect(r.state).toEqual(start)
+    expect(r).toEqual({ state: start, block: false, synth: null })
+    r = penStep({ side: true, tip: true }, ev('down', 0, 1))
+    expect(r).toEqual({ state: start, block: false, synth: null })
   })
 })

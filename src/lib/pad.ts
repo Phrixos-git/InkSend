@@ -113,13 +113,14 @@ export function padStep(
   return { held, effect: { kind: 'act', act: b.act } }
 }
 
-/** ペンのポインターイベントの見方。`side` はサイドスイッチで始まった操作の途中か */
-export type PenState = { prev: number; side: boolean }
+/**
+ * ペン（とマウス）のポインターイベントの見方。tldraw には主ボタン（ペン先）の操作だけを渡す。
+ * `side` は主ボタン以外の押下で始まった操作の途中か、`tip` はその途中でペン先が付いているか
+ */
+export type PenState = { side: boolean; tip: boolean }
 export type PenEvent = { type: 'down' | 'move' | 'up' | 'cancel'; button: number; buttons: number }
 export type PenResult = {
   state: PenState
-  /** サイドスイッチの押下（true）と解放（false） */
-  sides: [PadButton, boolean][]
   /** tldraw に渡さない */
   block: boolean
   /** tldraw へ作って送るペン先の押下・解放 */
@@ -127,34 +128,26 @@ export type PenResult = {
 }
 
 const TIP = 1
-const SIDE_UP = 2 // 右ボタン
-const SIDE_LOW = 4 // 中ボタン
-
-function sideChanges(prev: number, now: number): [PadButton, boolean][] {
-  const out: [PadButton, boolean][] = []
-  if ((prev & SIDE_LOW) !== (now & SIDE_LOW)) out.push(['sideLow', (now & SIDE_LOW) !== 0])
-  if ((prev & SIDE_UP) !== (now & SIDE_UP)) out.push(['sideUp', (now & SIDE_UP) !== 0])
-  return out
-}
+const IDLE: PenState = { side: false, tip: false }
 
 export function penStep(st: PenState, e: PenEvent): PenResult {
-  const buttons = e.type === 'up' || e.type === 'cancel' ? 0 : e.buttons
-  const sides = sideChanges(st.prev, buttons)
-  const end = { prev: 0, side: false }
+  const pass = (state: PenState, synth: PenResult['synth'] = null): PenResult => ({ state, block: false, synth })
   switch (e.type) {
-    case 'down': {
-      const side = e.button !== 0
-      return { state: { prev: buttons, side }, sides, block: side, synth: null }
-    }
+    case 'down':
+      return e.button === 0 ? pass(IDLE) : { state: { side: true, tip: false }, block: true, synth: null }
     case 'move': {
-      let synth: PenResult['synth'] = null
-      if (st.side && !(st.prev & TIP) && buttons & TIP) synth = 'down'
-      else if (st.side && st.prev & TIP && !(buttons & TIP)) synth = 'up'
-      return { state: { prev: buttons, side: st.side }, sides, block: false, synth }
+      if (!st.side) return pass(st)
+      const tip = (e.buttons & TIP) !== 0
+      if (tip === st.tip) return pass(st)
+      return pass({ side: true, tip }, tip ? 'down' : 'up')
     }
-    case 'up':
-      return { state: end, sides, block: st.side && e.button !== 0, synth: null }
+    case 'up': {
+      if (!st.side) return pass(IDLE)
+      if (st.tip && e.button === 0) return pass({ side: true, tip: false })
+      const state = e.button === 0 ? { side: true, tip: false } : IDLE
+      return { state, block: true, synth: st.tip ? 'up' : null }
+    }
     case 'cancel':
-      return { state: end, sides, block: false, synth: null }
+      return pass(IDLE)
   }
 }

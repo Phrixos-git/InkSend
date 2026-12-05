@@ -322,7 +322,7 @@ select:focus-visible{outline:2px solid var(--accent-from);outline-offset:2px}
       <p class="desc">Wacom CTL-6100 の ExpressKey とペンのサイドスイッチに操作を割り当てます。デモでは数字キー 1〜4 で ExpressKey を試せます。</p>
       <div id="padRows"></div>
       <div class="pad-note">
-        <p>ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。</p>
+        <p>ExpressKey とサイドスイッチを使うには udev ルールが必要です。ペンで描くことは、ルールがなくてもできます。</p>
         <pre># /etc/udev/rules.d/70-inksend-wacom.rules
 SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="xxxx", TAG+="uaccess"</pre>
       </div>

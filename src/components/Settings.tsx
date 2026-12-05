@@ -309,11 +309,11 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
             </div>
             {pad && (
               <div className="pad-note">
-                {pad.state === "connected" && <p>ExpressKey を使えます</p>}
+                {pad.state === "connected" && <p>ExpressKey とサイドスイッチを使えます</p>}
                 {pad.state === "missing" && <p>タブレットが見つかりません。つなぐと自動で使えます</p>}
                 {pad.state === "denied" && (
                   <>
-                    <p>ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。</p>
+                    <p>ExpressKey とサイドスイッチを使うには udev ルールが必要です。ペンで描くことは、ルールがなくてもできます。</p>
                     <p>/etc/udev/rules.d/70-inksend-wacom.rules に次の 1 行を書きます。</p>
                     <pre>{`SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="${pad.product || "0375"}", TAG+="uaccess"`}</pre>
                     <p>書いたら、タブレットをつなぎ直すか、次を実行します。</p>

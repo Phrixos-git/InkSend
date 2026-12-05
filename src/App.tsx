@@ -414,15 +414,14 @@ export default function App() {
     return () => void un.then((f) => f());
   }, []);
 
-  // ペンのサイドスイッチ。tldraw にはペン先の操作だけを渡す
+  // tldraw にはペン先（主ボタン）の操作だけを渡す。サイドスイッチ自体は Rust が evdev で読む
   useEffect(() => {
-    let st: PenState = { prev: 0, side: false };
+    let st: PenState = { side: false, tip: false };
     let synthetic = false;
     const on = (e: PointerEvent) => {
-      if (synthetic || e.pointerType !== "pen") return;
+      if (synthetic) return;
       const r = penStep(st, { type: PEN_TYPE[e.type], button: e.button, buttons: e.buttons });
       st = r.state;
-      for (const [b, down] of r.sides) keys.current.pad(b, down);
       if (r.block) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -436,13 +435,13 @@ export default function App() {
             cancelable: true,
             composed: true,
             pointerId: e.pointerId,
-            pointerType: "pen",
+            pointerType: e.pointerType,
             isPrimary: e.isPrimary,
             clientX: e.clientX,
             clientY: e.clientY,
             screenX: e.screenX,
             screenY: e.screenY,
-            pressure: down ? e.pressure : 0,
+            pressure: down ? e.pressure || 0.5 : 0,
             tiltX: e.tiltX,
             tiltY: e.tiltY,
             button: 0,

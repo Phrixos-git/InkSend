@@ -1,4 +1,5 @@
-//! Reads the Wacom pad's ExpressKeys from evdev and forwards them to the frontend.
+//! Reads the Wacom pad's ExpressKeys and the pen's side switches from evdev
+//! and forwards them to the frontend.
 
 use serde::Serialize;
 use std::fs::{self, File};
@@ -12,6 +13,24 @@ const WACOM: &str = "056a";
 const EVENT_SIZE: usize = 24;
 const EV_KEY: u16 = 1;
 const BTN_0: u16 = 0x100;
+const BTN_STYLUS: u16 = 0x14b;
+const BTN_STYLUS2: u16 = 0x14c;
+
+/// Which evdev device of the tablet to read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Pad,
+    Pen,
+}
+
+impl Kind {
+    fn suffix(self) -> &'static str {
+        match self {
+            Kind::Pad => " Pad",
+            Kind::Pen => " Pen",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Status {
@@ -56,8 +75,8 @@ fn read_trim(path: PathBuf) -> String {
     fs::read_to_string(path).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
-/// Find the Wacom pad among `sys/event*/device/` and return its node under `dev`.
-pub fn find(sys: &Path, dev: &Path) -> Option<Device> {
+/// Find the Wacom device of `kind` among `sys/event*/device/` and return its node under `dev`.
+pub fn find(kind: Kind, sys: &Path, dev: &Path) -> Option<Device> {
     let mut names: Vec<String> = fs::read_dir(sys)
         .ok()?
         .flatten()
@@ -67,24 +86,24 @@ pub fn find(sys: &Path, dev: &Path) -> Option<Device> {
     names.sort();
     names.into_iter().find_map(|name| {
         let device = sys.join(&name).join("device");
-        let is_pad = read_trim(device.join("name")).ends_with(" Pad")
+        let found = read_trim(device.join("name")).ends_with(kind.suffix())
             && read_trim(device.join("id/vendor")) == WACOM;
-        is_pad.then(|| Device {
+        found.then(|| Device {
             node: dev.join(&name),
             product: read_trim(device.join("id/product")),
         })
     })
 }
 
-/// Turn one `input_event` into `(button, down)` for BTN_0..BTN_3 presses and releases.
-pub fn parse(event: &[u8; EVENT_SIZE]) -> Option<(&'static str, bool)> {
-    let kind = u16::from_ne_bytes([event[16], event[17]]);
+/// Turn one `input_event` into `(button, down)` for the buttons of `kind`.
+pub fn parse(kind: Kind, event: &[u8; EVENT_SIZE]) -> Option<(&'static str, bool)> {
+    let ty = u16::from_ne_bytes([event[16], event[17]]);
     let code = u16::from_ne_bytes([event[18], event[19]]);
     let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
-    if kind != EV_KEY {
+    if ty != EV_KEY {
         return None;
     }
-    let button = button(code)?;
+    let button = button(kind, code)?;
     match value {
         1 => Some((button, true)),
         0 => Some((button, false)),
@@ -92,12 +111,14 @@ pub fn parse(event: &[u8; EVENT_SIZE]) -> Option<(&'static str, bool)> {
     }
 }
 
-pub fn button(code: u16) -> Option<&'static str> {
-    match code.checked_sub(BTN_0)? {
-        0 => Some("ek1"),
-        1 => Some("ek2"),
-        2 => Some("ek3"),
-        3 => Some("ek4"),
+pub fn button(kind: Kind, code: u16) -> Option<&'static str> {
+    match (kind, code) {
+        (Kind::Pad, BTN_0) => Some("ek1"),
+        (Kind::Pad, 0x101) => Some("ek2"),
+        (Kind::Pad, 0x102) => Some("ek3"),
+        (Kind::Pad, 0x103) => Some("ek4"),
+        (Kind::Pen, BTN_STYLUS) => Some("sideLow"),
+        (Kind::Pen, BTN_STYLUS2) => Some("sideUp"),
         _ => None,
     }
 }
@@ -108,7 +129,11 @@ struct PadEvent {
     down: bool,
 }
 
-fn report(app: &AppHandle, state: &'static str, product: Option<String>) {
+/// Only the pad reports the status; the pen is part of the same tablet.
+fn report(app: &AppHandle, kind: Kind, state: &'static str, product: Option<String>) {
+    if kind != Kind::Pad {
+        return;
+    }
     let status = Status { state, product };
     if app.state::<Pad>().set(status.clone()) {
         let _ = app.emit("pad-status", status);
@@ -119,10 +144,10 @@ fn focused(app: &AppHandle) -> bool {
     app.webview_windows().values().any(|window| window.is_focused().unwrap_or(false))
 }
 
-fn listen(app: &AppHandle, mut file: File) {
+fn listen(app: &AppHandle, kind: Kind, mut file: File) {
     let mut event = [0u8; EVENT_SIZE];
     while file.read_exact(&mut event).is_ok() {
-        let Some((button, down)) = parse(&event) else { continue };
+        let Some((button, down)) = parse(kind, &event) else { continue };
         if down && !focused(app) {
             continue;
         }
@@ -130,30 +155,37 @@ fn listen(app: &AppHandle, mut file: File) {
     }
 }
 
-/// Start the thread that keeps looking for the pad and reading its buttons.
+/// Start the threads that keep looking for the pad and the pen and reading their buttons.
 pub fn start(app: AppHandle) {
-    std::thread::spawn(move || loop {
-        let Some(device) = find(Path::new("/sys/class/input"), Path::new("/dev/input")) else {
-            report(&app, "missing", None);
+    for kind in [Kind::Pad, Kind::Pen] {
+        let app = app.clone();
+        std::thread::spawn(move || watch(&app, kind));
+    }
+}
+
+fn watch(app: &AppHandle, kind: Kind) {
+    loop {
+        let Some(device) = find(kind, Path::new("/sys/class/input"), Path::new("/dev/input")) else {
+            report(app, kind, "missing", None);
             std::thread::sleep(Duration::from_secs(2));
             continue;
         };
         match File::open(&device.node) {
             Ok(file) => {
-                report(&app, "connected", Some(device.product));
-                listen(&app, file);
+                report(app, kind, "connected", Some(device.product));
+                listen(app, kind, file);
                 std::thread::sleep(Duration::from_secs(1));
             }
             Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-                report(&app, "denied", Some(device.product));
+                report(app, kind, "denied", Some(device.product));
                 std::thread::sleep(Duration::from_secs(2));
             }
             Err(_) => {
-                report(&app, "missing", None);
+                report(app, kind, "missing", None);
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
-    });
+    }
 }
 
 #[cfg(test)]
@@ -186,13 +218,18 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_wacom_pad() {
+    fn finds_the_wacom_pad_and_pen() {
         let sys = fake_sys();
-        let found = find(&sys, Path::new("/dev/input"));
+        let pad = find(Kind::Pad, &sys, Path::new("/dev/input"));
+        let pen = find(Kind::Pen, &sys, Path::new("/dev/input"));
         fs::remove_dir_all(&sys).unwrap();
         assert_eq!(
-            found,
+            pad,
             Some(Device { node: PathBuf::from("/dev/input/event16"), product: "0375".to_string() })
+        );
+        assert_eq!(
+            pen,
+            Some(Device { node: PathBuf::from("/dev/input/event15"), product: "0375".to_string() })
         );
     }
 
@@ -200,29 +237,35 @@ mod tests {
     fn finds_nothing_without_a_pad() {
         let sys = fake_sys();
         fs::remove_dir_all(sys.join("event16")).unwrap();
-        let found = find(&sys, Path::new("/dev/input"));
+        let found = find(Kind::Pad, &sys, Path::new("/dev/input"));
         fs::remove_dir_all(&sys).unwrap();
         assert_eq!(found, None);
-        assert_eq!(find(Path::new("/nonexistent-inksend"), Path::new("/dev/input")), None);
+        assert_eq!(find(Kind::Pad, Path::new("/nonexistent-inksend"), Path::new("/dev/input")), None);
     }
 
     #[test]
     fn parses_button_presses_and_releases() {
-        assert_eq!(parse(&event(EV_KEY, 0x100, 1)), Some(("ek1", true)));
-        assert_eq!(parse(&event(EV_KEY, 0x103, 0)), Some(("ek4", false)));
-        assert_eq!(parse(&event(EV_KEY, 0x101, 2)), None);
-        assert_eq!(parse(&event(EV_KEY, 0x104, 1)), None);
-        assert_eq!(parse(&event(EV_KEY, 0x14b, 1)), None);
-        assert_eq!(parse(&event(0, 0x100, 1)), None);
+        assert_eq!(parse(Kind::Pad, &event(EV_KEY, 0x100, 1)), Some(("ek1", true)));
+        assert_eq!(parse(Kind::Pad, &event(EV_KEY, 0x103, 0)), Some(("ek4", false)));
+        assert_eq!(parse(Kind::Pad, &event(EV_KEY, 0x101, 2)), None);
+        assert_eq!(parse(Kind::Pad, &event(EV_KEY, 0x104, 1)), None);
+        assert_eq!(parse(Kind::Pad, &event(EV_KEY, 0x14b, 1)), None);
+        assert_eq!(parse(Kind::Pad, &event(0, 0x100, 1)), None);
+        assert_eq!(parse(Kind::Pen, &event(EV_KEY, 0x14b, 1)), Some(("sideLow", true)));
+        assert_eq!(parse(Kind::Pen, &event(EV_KEY, 0x14c, 0)), Some(("sideUp", false)));
+        assert_eq!(parse(Kind::Pen, &event(EV_KEY, 0x14a, 1)), None);
     }
 
     #[test]
-    fn maps_codes_to_buttons() {
-        assert_eq!(button(0x100), Some("ek1"));
-        assert_eq!(button(0x101), Some("ek2"));
-        assert_eq!(button(0x102), Some("ek3"));
-        assert_eq!(button(0x103), Some("ek4"));
-        assert_eq!(button(0xff), None);
+    fn maps_codes_to_buttons_by_device() {
+        assert_eq!(button(Kind::Pad, 0x100), Some("ek1"));
+        assert_eq!(button(Kind::Pad, 0x101), Some("ek2"));
+        assert_eq!(button(Kind::Pad, 0x102), Some("ek3"));
+        assert_eq!(button(Kind::Pad, 0x103), Some("ek4"));
+        assert_eq!(button(Kind::Pad, 0xff), None);
+        assert_eq!(button(Kind::Pen, 0x14b), Some("sideLow"));
+        assert_eq!(button(Kind::Pen, 0x14c), Some("sideUp"));
+        assert_eq!(button(Kind::Pen, 0x100), None);
     }
 
     #[test]

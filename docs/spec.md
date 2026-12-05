@@ -153,7 +153,7 @@ AIとの会話で「UIのイメージ」「手書きの指示」を伝えるた�
   2. (a) で pen+筆圧が取れる → そのまま tldraw で進める
   3. (a) で取れない → 当面は**マウス扱いで進める**(tldraw は速度から擬似筆圧。OCRには影響しない)。書き心地が不満なら、Chromium系(Electron等)など別のWebViewを検討(ただし「軽量」の要件とはトレードオフ)
   4. 筆圧をRust側(libinput等)で取得してフロントへ渡す案は、工数が大きいため最終手段
-- Tauri は Linux では WebKitGTK を使う。**WebKitGTK でペンが `pointerType: "pen"`・筆圧つきで届くかは未確認**。WebKit 側に「GTK で pointerType の touch/pen をサポート」という課題が過去に登録されており、現在の状態は確認できていない。また Linux のブラウザ全般で、ペンタブレットが mouse として扱われる問題が過去に報告されている(Firefox は修正済みのものもある)
+- Tauri は Linux では WebKitGTK を使う。**実機(WebKitGTK 2.54、Hyprland)では、ペンは `pointerType: "mouse"` として届いた**。筆圧は未確認。WebKit 側に「GTK で pointerType の touch/pen をサポート」という課題が過去に登録されており、現在の状態は確認できていない。また Linux のブラウザ全般で、ペンタブレットが mouse として扱われる問題が過去に報告されている(Firefox は修正済みのものもある)
 - Windows(WebView2)/ macOS(WKWebView)では Pointer Events のペン情報が使える見込み
 - 最初に、Tauri の WebView 内で `pointerdown/move` の `pointerType` と `pressure` をログ出力する最小テストを行う
 - ペン情報が届かない場合の影響: ペンはマウス扱いになり、筆圧による太さ変化が失われる(tldraw は速度から擬似筆圧にフォールバック)。**OCR自体は線の太さに依存しないため、大きな問題にはなりにくい**が、書き心地は劣る
@@ -217,15 +217,16 @@ AIとの会話で「UIのイメージ」「手書きの指示」を伝えるた�
   | サイドスイッチ 下 | 消しゴム | 押している間 |
   | サイドスイッチ 上 | 元に戻す | 押すたびに |
 
-- サイドスイッチはペンのポインターイベント(`buttons`)で受け取り、右クリックメニューは出さない
-- ExpressKey は Rust 側で evdev(`/dev/input/event*` のパッド)から読み、InkSend のウィンドウが前面にあるときだけ実行する。抜き差しやスリープ復帰の後は自動でつなぎ直す
-- 権限は udev ルールで、このタブレットのパッドだけをログイン中のユーザーに許可する(`TAG+="uaccess"`、ファイル名の番号は 73 未満)
+- ExpressKey とサイドスイッチは Rust 側で evdev(`/dev/input/event*` のパッドとペン)から読み、InkSend のウィンドウが前面にあるときだけ実行する。抜き差しやスリープ復帰の後は自動でつなぎ直す
+  - サイドスイッチをポインターイベントで読まないのは、WebKitGTK がペンをマウス(`pointerType: "mouse"`)として渡し、上のスイッチを届けないため(実機で確認)
+- キャンバスにはペン先(主ボタン)の操作だけを渡す。中ボタンと右ボタンの押下は止め、右クリックメニューは出さない。そのため、マウスの中ボタンでの移動と右クリックも使えない
+- 権限は udev ルールで、このタブレット(パッドとペン)だけをログイン中のユーザーに許可する(`TAG+="uaccess"`、ファイル名の番号は 73 未満)
   ```
   # /etc/udev/rules.d/70-inksend-wacom.rules
   SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="0375", TAG+="uaccess"
   ```
-  CTL-6100(Intuos M)の `idProduct` は `0375`(実機で確認。パッドは「Wacom Intuos M Pad」で、`BTN_0`〜`BTN_3` を持つ)
-- 権限がなくてもアプリは動く。ExpressKey だけが使えず、設定画面に「ExpressKey を使うには udev ルールが必要です」とルール例を表示する
+  CTL-6100(Intuos M)の `idProduct` は `0375`(実機で確認。パッドは「Wacom Intuos M Pad」で `BTN_0`〜`BTN_3` を、ペンは「Wacom Intuos M Pen」で `BTN_STYLUS`(下のスイッチ)と `BTN_STYLUS2`(上のスイッチ)を持つ)
+- 権限がなくてもアプリは動く。ExpressKey とサイドスイッチだけが使えず、設定画面に「ExpressKey とサイドスイッチを使うには udev ルールが必要です」とルール例を表示する
 
 ### 8.7 ショートカットと表示
 - ショートカット: `Ctrl+Shift+C` 画像をコピー、`Ctrl+Shift+T` 文字起こし、`Ctrl+Z` 元に戻す、`P` / `E` / `S` ペン / 消しゴム / 選択、`Esc`。InkSend の中だけで効き、テキストを編集している間は効かない
@@ -235,8 +236,8 @@ AIとの会話で「UIのイメージ」「手書きの指示」を伝えるた�
 - Linux で描いて ChatGPT / Claude に貼り付ける流れ(Wayland のクリップボード)
 - 同梱の NDLOCR-Lite が準備なしで動くか
 - 日本語手書きの精度と待ち時間、effort の有無の比較
-- WebKitGTK でサイドスイッチを区別できるか、筆圧が取れるか
-- パッドのボタンが evdev で `BTN_0`〜`BTN_3` として読めるか(デバイスの情報では持っている。`idProduct` は `0375`)
+- WebKitGTK で筆圧が取れるか(サイドスイッチは確認済み。下のスイッチは中ボタンとして届き、上のスイッチは届かないので、evdev で読む)
+- ペンのサイドスイッチが evdev で `BTN_STYLUS` / `BTN_STYLUS2` として読めるか(デバイスの情報では持っている。パッドの `BTN_0`〜`BTN_3` は確認済み)
 - WebKitGTK でクリップボードの画像を `paste` イベントから受け取れるか(だめなら Tauri のクリップボードプラグインで読む)
 
 ## 7. 出典

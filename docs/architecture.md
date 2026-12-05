@@ -132,28 +132,30 @@
   - `tap`: 押したときに 1 回実行し、離したときは何もしない。`pen` / `eraser` / `select` は道具を切り替える
   - `hold`: 押したら今の道具を覚えてその道具に切り替え、離したら覚えた道具に戻す。押している間に割り当てが変わっても、離したら戻す
   - 文字起こしが OFF のときに `ocr` が来たら「文字起こしがオフです」と出す
-- 設定シートの「ペンとタブレット」: 6 つのボタンごとに「操作」と「動き方」を選ぶ(見た目はデモの `.pad-row`)。`hold` を選べない操作では「動き方」を選べなくする。ExpressKey の状態を 1 行で出す
-  - つながっている: 「ExpressKey を使えます」
+- 設定シートの「ペンとタブレット」: 6 つのボタンごとに「操作」と「動き方」を選ぶ(見た目はデモの `.pad-row`)。`hold` を選べない操作では「動き方」を選べなくする。パッドの状態を 1 行で出す(ペンもパッドと同じ USB 機器なので、状態はパッドで代表する)
+  - つながっている: 「ExpressKey とサイドスイッチを使えます」
   - 見つからない: 「タブレットが見つかりません。つなぐと自動で使えます」
-  - 権限がない: 「ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。」と、ルール例と反映のしかた(`sudo udevadm control --reload && sudo udevadm trigger`、またはつなぎ直す)。ルール例の `idProduct` は見つけたパッドの値(見つからなければ `0375`)
+  - 権限がない: 「ExpressKey とサイドスイッチを使うには udev ルールが必要です。ペンで描くことは、ルールがなくてもできます。」と、ルール例と反映のしかた(`sudo udevadm control --reload && sudo udevadm trigger`、またはつなぎ直す)。ルール例の `idProduct` は見つけたパッドの値(見つからなければ `0375`)
 
 ### サイドスイッチ
 
-- ペンのポインターイベントの `buttons` で読む。下のスイッチは中ボタン(`buttons` の 4)、上は右ボタン(2)。`pointerType` が `pen` のものだけを見る(マウスの右クリックや中ボタンには反応しない)
-- `window` のキャプチャ段階で `pointerdown` / `pointermove` / `pointerup` / `pointercancel` を見て、前回の `buttons` と比べてスイッチの押下と解放を `padStep` に渡す
-- tldraw には主ボタン(ペン先)の操作だけを渡す。判断は `src/lib/pad.ts` の純粋関数 `penStep` にまとめる
-  - スイッチで始まった `pointerdown`(`button` が 0 以外)は止める(tldraw の中ボタンでの移動や右クリックの処理をさせない)
-  - その後、スイッチを押したままペン先が付いたとき(`pointermove` で `buttons` に 1 が加わる)は、`button: 0` の `pointerdown` を作って同じ要素に送る。ペン先が離れたとき(1 が消える)は `pointerup` を作って送る。こうしないと、ブラウザはボタンの組み合わせの変化を `pointermove` でしか伝えないため、tldraw が線を描き始めない
-  - スイッチで始まった操作の最後の `pointerup` は、スイッチが離れたもの(`button` が 0 以外)なら止め、ペン先が離れたものなら通す
+- 押下と解放は ExpressKey と同じく Rust が evdev から読む(下の「evdev」)。WebKitGTK はペンをマウス(`pointerType: "mouse"`)として渡し、下のスイッチは中ボタン(`button` 1、`buttons` 4)として届くが、上のスイッチは届かないため
+- ポインターイベント側では、tldraw に主ボタン(ペン先)の操作だけを渡す。ペンとマウスは区別できないので、どちらにも同じ扱いをする。`window` のキャプチャ段階で `pointerdown` / `pointermove` / `pointerup` / `pointercancel` を見て、判断は `src/lib/pad.ts` の純粋関数 `penStep`(状態は `{ side, tip }`)にまとめる
+  - `button` が 0 以外の `pointerdown` は止め、「スイッチで始まった操作」に入る(tldraw に中ボタンでの移動や右ボタンの処理をさせない)
+  - その操作の途中で `pointermove` の `buttons` に 1 が加わったら(スイッチを押したままペン先が付いた)、`button: 0` の `pointerdown` を作って同じ要素に送る。1 が消えたら `pointerup` を作って送る。ブラウザはボタンの組み合わせの変化を `pointermove` でしか伝えないため、こうしないと tldraw が線を描き始めない
+  - その操作の途中の `pointerup` は、ペン先が付いているときの `button: 0` のもの(ペン先が離れた)なら通す。それ以外は止め、`button` が 0 以外なら操作を終える。ペン先が付いたままなら `pointerup` を作って送る
+  - 次の `pointerdown` と `pointercancel` で状態を戻す
 - `contextmenu` は、入力欄(`input` / `textarea`)の上以外では出さない
 
-### ExpressKey
+### evdev
 
-- Rust の `src-tauri/src/pad.rs`。起動時にスレッドを 1 本立て、次をくり返す
-  1. `/sys/class/input/event*/device/` の `name` が「 Pad」で終わり、`id/vendor` が `056a` のものを探す(sysfs は権限なしで読める)。`id/product` も読む
+- Rust の `src-tauri/src/pad.rs`。起動時にパッド用とペン用のスレッドを 1 本ずつ立て、それぞれ次をくり返す
+  1. `/sys/class/input/event*/device/` の `name` がパッドなら「 Pad」、ペンなら「 Pen」で終わり、`id/vendor` が `056a` のものを探す(sysfs は権限なしで読める)。`id/product` も読む
   2. 見つからなければ状態を「見つからない」にして 2 秒待つ
   3. `/dev/input/eventN` を開く。権限がなければ状態を「権限がない」にして 2 秒待つ(ルールを入れた後に自動でつながる)
-  4. 開けたら状態を「つながっている」にし、`input_event`(64 ビットの Linux で 24 バイト)を読み続ける。`EV_KEY` の `BTN_0`〜`BTN_3` を `ek1`〜`ek4` にし、値 1 を押下、0 を解放として送る(2 のくり返しは捨てる)。読めなくなったら(抜いた、スリープから戻った)1 秒待って 1 に戻る
+  4. 開けたら状態を「つながっている」にし、`input_event`(64 ビットの Linux で 24 バイト)を読み続ける。値 1 を押下、0 を解放として送る(2 のくり返しは捨てる)。読めなくなったら(抜いた、スリープから戻った)1 秒待って 1 に戻る
+- ボタンの対応: パッドの `EV_KEY` `BTN_0`〜`BTN_3` を `ek1`〜`ek4`、ペンの `BTN_STYLUS`(0x14b)を `sideLow`、`BTN_STYLUS2`(0x14c)を `sideUp`。パッドは `BTN_STYLUS` も持つと名乗るので、対応はデバイスの種類ごとに分ける
+- 状態(`pad_status()` と `pad-status`)はパッドのスレッドだけが更新する
 - 押下は InkSend のウィンドウにフォーカスがあるときだけ送る。解放はいつも送る(`hold` を戻すため)
 - フロントへはイベント `pad`(`{ button, down }`)で送る。状態は `pad_status()` コマンドで読め、変わったらイベント `pad-status`(`{ state: "connected" | "missing" | "denied", product }`)で送る
 - デバイスの探し方、`input_event` の読み方、ボタンの対応は純粋な関数にして `cargo test` で確かめる(sysfs は一時ディレクトリに作った偽物で試す)
