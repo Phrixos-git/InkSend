@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
 import { parse, serialize, type Persisted } from './persist'
+import { defaultSettings } from './settings'
 import type { Tab } from './tabs'
 
 const t = (id: string, name: string): Tab => ({ id, name })
@@ -10,6 +11,7 @@ const p = (overrides: Partial<Persisted> = {}): Persisted => ({
   activeId: 'a',
   theme: 'dark',
   docs: { a: { version: 1 }, b: { version: 2 } },
+  settings: { ...defaultSettings(), copyBg: 'transparent' },
   ...overrides,
 })
 
@@ -85,5 +87,13 @@ describe('parse', () => {
   it('falls back to the first tab when activeId is missing or unknown', () => {
     expect(parse(JSON.stringify({ ...p(), activeId: 'gone' }))?.activeId).toBe('a')
     expect(parse(JSON.stringify({ tabs: p().tabs }))?.activeId).toBe('a')
+  })
+})
+
+describe('settings', () => {
+  it('becomes defaults when missing or broken', () => {
+    const { settings: _, ...rest } = p()
+    expect(parse(JSON.stringify(rest))?.settings).toEqual(defaultSettings())
+    expect(parse(JSON.stringify({ ...rest, settings: 'x' }))?.settings).toEqual(defaultSettings())
   })
 })

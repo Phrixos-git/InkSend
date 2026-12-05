@@ -6,6 +6,7 @@
  * tldraw documents and are passed through untouched.
  */
 
+import { normalizeSettings, type Settings } from './settings'
 import { normalize, type Tab } from './tabs'
 
 export type Theme = 'light' | 'dark' | null
@@ -15,6 +16,7 @@ export type Persisted = {
   activeId: string
   theme: Theme
   docs: Record<string, unknown>
+  settings: Settings
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -36,6 +38,7 @@ export function serialize(p: Persisted): string {
     activeId: p.activeId,
     theme: p.theme,
     docs: keepKnown(p.docs, p.tabs),
+    settings: p.settings,
   })
 }
 
@@ -43,6 +46,7 @@ export function serialize(p: Persisted): string {
  * Parse the contents of `state.json`. Returns `null` when the JSON or the
  * tab state is invalid. An unknown theme becomes `null` (follow the OS) and
  * docs of unknown tabs are dropped; missing or invalid docs become `{}`.
+ * Settings are normalized (missing or broken settings become defaults).
  */
 export function parse(json: string): Persisted | null {
   let raw: unknown
@@ -59,5 +63,7 @@ export function parse(json: string): Persisted | null {
   const theme = raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : null
   const docs = isRecord(raw.docs) ? keepKnown(raw.docs, tabsState.tabs) : {}
 
-  return { tabs: tabsState.tabs, activeId: tabsState.activeId, theme, docs }
+  const settings = normalizeSettings(raw.settings)
+
+  return { tabs: tabsState.tabs, activeId: tabsState.activeId, theme, docs, settings }
 }

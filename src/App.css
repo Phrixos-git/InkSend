@@ -144,3 +144,49 @@ button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{transition-duration:0s!important;animation:none!important}
 }
+
+/* ---------- settings sheet ---------- */
+select{border:0;border-radius:10px;padding:6px 10px;font-size:13px;background:var(--surface);box-shadow:var(--shadow-secondary);outline:none}
+select:focus-visible{outline:2px solid var(--accent-from);outline-offset:2px}
+.scrim{position:fixed;inset:0;background:rgba(21,20,19,.28);opacity:0;pointer-events:none;transition:opacity .2s ease;z-index:400}
+.scrim.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--bg);z-index:410;box-shadow:var(--float);transform:translateX(102%);visibility:hidden;transition:transform .26s cubic-bezier(.22,1,.36,1),visibility 0s linear .26s;display:flex;flex-direction:column}
+.sheet.show{transform:none;visibility:visible;transition:transform .26s cubic-bezier(.22,1,.36,1),visibility 0s}
+.sheet header{display:flex;align-items:center;padding:20px 24px;border-bottom:1px solid var(--line)}
+.sheet header h2{margin:0;flex:1;font-size:26px;font-weight:500;letter-spacing:-.012em}
+.sheet .scroll{overflow:auto;padding:8px 24px 40px}
+.sheet section{padding:20px 0;border-bottom:1px solid var(--line)}
+.sheet section:last-child{border-bottom:0}
+.sheet h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.sheet .desc{margin:0 0 14px;color:var(--text-muted);font-size:13px;max-width:60ch}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0}
+.opt .l{display:flex;flex-direction:column}
+.opt .l small{font-size:13px;color:var(--text-muted)}
+.radio-seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);flex:none}
+.radio-seg label{position:relative}
+.radio-seg input{position:absolute;opacity:0}
+.radio-seg span{display:block;padding:5px 14px;border-radius:9px;cursor:pointer;color:var(--text-muted);font-size:13px;white-space:nowrap;transition:background-color .14s ease,color .14s ease}
+.radio-seg input:checked+span{background:var(--surface);color:var(--text);box-shadow:var(--shadow-secondary)}
+.radio-seg input:focus-visible+span{outline:2px solid var(--accent-from);outline-offset:2px}
+.server{border-radius:16px;padding:4px;box-shadow:0 0 0 1px var(--line);margin-top:12px}
+.server-in{border-radius:12px;background:var(--surface);padding:14px 16px}
+.server-top{display:flex;align-items:baseline;gap:10px}
+.server-top strong{font-weight:600}
+.server-top .url{color:var(--text-muted);font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.server-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+.model{padding:10px 0;border-top:1px solid var(--line)}
+.models{margin-top:10px}
+.model-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px}
+.model .mn{display:flex;flex-direction:column;min-width:0}
+.model .mn span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model .mn small{font-size:13px;color:var(--text-muted)}
+.form{display:grid;gap:10px;margin-top:12px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-muted)}
+.field input,.field textarea{border:0;border-radius:10px;padding:8px 12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);outline:none;font-size:13px;color:var(--text)}
+.field textarea{resize:vertical;min-height:72px;line-height:1.6}
+.field input:focus-visible,.field textarea:focus-visible{outline:2px solid var(--accent-from);outline-offset:1px}
+.form-actions{display:flex;gap:6px;justify-content:flex-end}
+.test-msg{margin-top:6px;font-size:13px;color:var(--text-muted);overflow-wrap:anywhere}
+.test-ok::before,.test-ng::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#6E9A5B;margin-right:6px;vertical-align:1px}
+.test-ng::before{background:var(--danger)}
+.note{margin-top:8px;font-size:13px;color:var(--danger)}

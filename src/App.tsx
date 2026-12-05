@@ -26,6 +26,8 @@ import { Theme, parse, serialize } from "./lib/persist";
 import { assetStore } from "./lib/assets";
 import { fitCentered } from "./lib/geometry";
 import { onWhite } from "./lib/png";
+import { Settings as SettingsT, defaultSettings } from "./lib/settings";
+import { Settings } from "./components/Settings";
 
 const uid = () => crypto.randomUUID();
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
@@ -75,6 +77,8 @@ export default function App() {
   const [mounted, setMounted] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<SettingsT>(defaultSettings);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const stores = useRef(new Map<string, TLStore>());
   const editors = useRef(new Map<string, Editor>());
@@ -119,6 +123,7 @@ export default function App() {
       const st = p ? { tabs: p.tabs, activeId: p.activeId } : createInitial(uid());
       for (const t of st.tabs) storeFor(t.id, p?.docs[t.id]);
       setTheme(p?.theme ?? null);
+      setSettings(p?.settings ?? defaultSettings());
       setMounted(new Set([st.activeId]));
       setTabs(st);
     })();
@@ -146,12 +151,12 @@ export default function App() {
         const s = stores.current.get(t.id);
         if (s) docs[t.id] = getSnapshot(s).document;
       }
-      invoke("save_state", { json: serialize({ ...tabs, theme, docs }) }).catch((e) =>
+      invoke("save_state", { json: serialize({ ...tabs, theme, settings, docs }) }).catch((e) =>
         setError(`自動保存に失敗しました。前回の保存内容は残っています: ${e}`),
       );
     }, 500);
     return () => window.clearTimeout(h);
-  }, [tabs, theme, rev]);
+  }, [tabs, theme, settings, rev]);
 
   const activeEditor = () => (tabs ? editors.current.get(tabs.activeId) : undefined);
 
@@ -229,9 +234,11 @@ export default function App() {
     if (!ids.length) return say("描画がありません");
     try {
       const { blob } = await ed.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 });
-      const png = await onWhite(blob); // 背景の設定は段階3で追加。それまでは白
+      const clear = settings.copyBg === "transparent";
+      const png = clear ? blob : await onWhite(blob);
       await invoke("copy_png", new Uint8Array(await png.arrayBuffer()));
-      say(selected.length ? "選択範囲をコピーしました" : "画像をコピーしました");
+      const what = selected.length ? "選択範囲をコピーしました" : "画像をコピーしました";
+      say(clear ? `透過PNGで${what}` : what);
     } catch (e) {
       setError(`画像をコピーできませんでした: ${e}`);
     }
@@ -244,7 +251,7 @@ export default function App() {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (el?.closest("input, textarea, select, [contenteditable='true'], .sheet")) return;
       const k = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       let handled = true;
@@ -280,7 +287,13 @@ export default function App() {
         onMove={(from, to) => setTabs((s) => (s ? moveTab(s, from, to) : s))}
         onToggleOcr={setOcrOn}
         onToggleTheme={() => setTheme(resolved === "dark" ? "light" : "dark")}
-        onOpenSettings={() => say("設定画面は次の段階で実装します")}
+        onOpenSettings={() => setSheetOpen(true)}
+      />
+      <Settings
+        open={sheetOpen}
+        settings={settings}
+        onChange={setSettings}
+        onClose={() => setSheetOpen(false)}
       />
       <main className="stage">
         {tabs.tabs
