@@ -1,0 +1,811 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InkSend デザインデモ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root,[data-theme="light"]{
+  --bg:#F4F0E8;--surface:#FBF8F2;--surface-2:#ECE6DB;
+  --text:#1A1816;--text-muted:#6E675D;--text-faint:#A39B8E;
+  --line:rgba(26,24,22,.10);--accent-from:#C9772E;--accent-to:#E8A65A;
+  --glow:rgba(214,140,64,.35);--danger:#A8452F;
+  --dot:rgba(26,24,22,.10);
+  --shadow-secondary:inset 0 1px 0 rgba(255,255,255,.9),inset 0 -1px 0 rgba(26,24,22,.08),0 0 0 1px rgba(26,24,22,.12),0 1px 2px rgba(26,24,22,.06),0 4px 12px -4px rgba(26,24,22,.14);
+  --float:0 0 0 1px rgba(26,24,22,.08),0 12px 32px -12px rgba(26,24,22,.28);
+  color-scheme:light;
+}
+[data-theme="dark"]{
+  --bg:#151413;--surface:#1D1B19;--surface-2:#262320;
+  --text:#EFE9DE;--text-muted:#9C958A;--text-faint:#5F5A53;
+  --line:rgba(239,233,222,.10);--accent-from:#E3A15C;--accent-to:#F6CF9C;
+  --glow:rgba(246,207,156,.45);--danger:#E08A72;
+  --dot:rgba(239,233,222,.09);
+  --shadow-secondary:inset 0 0 0 1px rgba(239,233,222,.10),inset 0 1px 0 rgba(255,255,255,.10),inset 0 -1px 0 rgba(0,0,0,.35),0 0 0 1px rgba(0,0,0,.5),0 4px 12px -4px rgba(0,0,0,.6);
+  --float:0 0 0 1px rgba(0,0,0,.5),0 12px 32px -12px rgba(0,0,0,.7);
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{
+  background:var(--bg);color:var(--text);
+  font-family:"IBM Plex Sans JP","Noto Sans JP",system-ui,sans-serif;
+  font-size:15px;font-weight:420;letter-spacing:.016em;line-height:1.5;
+  font-variant-numeric:tabular-nums;overflow:hidden;
+}
+button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
+.app{display:grid;grid-template-rows:auto 1fr;height:100vh}
+
+/* ---------- top bar ---------- */
+.top{display:flex;align-items:center;gap:20px;padding:10px 16px 0 20px;border-bottom:1px solid var(--line)}
+.brand{font-size:22px;font-weight:500;letter-spacing:-.02em;padding-bottom:10px;white-space:nowrap}
+.brand .accent-word{background:linear-gradient(90deg,var(--accent-from),var(--accent-to));-webkit-background-clip:text;background-clip:text;color:transparent}
+.tabs{display:flex;align-items:flex-end;gap:2px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tab{
+  position:relative;display:flex;align-items:center;gap:8px;max-width:220px;
+  padding:8px 10px 10px 14px;border-radius:10px 10px 0 0;cursor:pointer;
+  color:var(--text-muted);user-select:none;white-space:nowrap;
+  transition:background-color .16s ease,color .16s ease;
+}
+.tab:hover{background:var(--surface-2)}
+.tab[aria-selected="true"]{background:var(--surface);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+.tab[aria-selected="true"]::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:var(--surface)}
+.tab.dragging{opacity:.4}
+.tab.drop-before{box-shadow:inset 2px 0 0 var(--text-muted)}
+.tab .name{overflow:hidden;text-overflow:ellipsis}
+.tab .busy{width:7px;height:7px;border-radius:50%;background:var(--text-muted);flex:none;animation:pulse 1.2s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+.tab .close{border:0;background:none;width:22px;height:22px;border-radius:6px;cursor:pointer;color:var(--text-faint);display:grid;place-items:center;opacity:0;transition:opacity .14s ease,background-color .14s ease}
+.tab:hover .close,.tab[aria-selected="true"] .close{opacity:1}
+.tab .close:hover{background:var(--surface-2);color:var(--text)}
+.tab input{width:140px;border:0;background:var(--surface-2);border-radius:6px;padding:0 6px;outline:none}
+.add-tab{border:0;background:none;width:32px;height:32px;margin-bottom:6px;border-radius:8px;cursor:pointer;color:var(--text-muted);font-size:20px;line-height:1}
+.add-tab:hover{background:var(--surface-2);color:var(--text)}
+.top-right{display:flex;align-items:center;gap:14px;padding-bottom:10px}
+
+.switch{display:inline-flex;align-items:center;gap:10px;cursor:pointer;color:var(--text-muted);position:relative}
+.switch input{position:absolute;opacity:0;pointer-events:none}
+.switch .track{width:38px;height:22px;border-radius:999px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);position:relative;transition:background-color .18s ease}
+.switch .track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow-secondary);transition:transform .2s cubic-bezier(.22,1,.36,1)}
+.switch input:checked+.track{background:var(--text)}
+.switch input:checked+.track::after{transform:translateX(16px)}
+.switch input:focus-visible+.track{outline:2px solid var(--accent-from);outline-offset:3px}
+.switch input:checked~.lbl{color:var(--text)}
+
+.icon-btn{border:0;background:none;height:32px;padding:0 10px;border-radius:8px;cursor:pointer;color:var(--text-muted)}
+.icon-btn:hover{background:var(--surface-2);color:var(--text)}
+.icon-btn:focus-visible,.tool:focus-visible,.seg button:focus-visible{outline:2px solid var(--accent-from);outline-offset:2px}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 18px;border:0;border-radius:999px;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap;transition:transform .12s ease,box-shadow .2s ease,opacity .16s ease}
+.btn:active{transform:translateY(1px) scale(.99)}
+.btn:focus-visible{outline:2px solid var(--accent-from);outline-offset:3px}
+.btn[disabled]{opacity:.45;cursor:not-allowed;transform:none}
+.btn-primary{background:var(--text);color:var(--bg);box-shadow:0 0 0 1px var(--line),0 0 24px -4px var(--glow),0 4px 12px -4px rgba(0,0,0,.25)}
+.btn-secondary{background:var(--surface);color:var(--text);box-shadow:var(--shadow-secondary)}
+.btn-small{padding:6px 14px;font-size:13px}
+.link-btn{border:0;background:none;padding:0;cursor:pointer;color:var(--text-muted);font-size:13px;text-decoration:underline;text-underline-offset:3px}
+.link-btn:hover{color:var(--text)}
+
+/* ---------- workspace ---------- */
+.work{display:grid;grid-template-columns:1fr auto;min-height:0}
+.stage{position:relative;min-width:0;background:var(--surface)}
+.paper{position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1px,transparent 1.2px);background-size:24px 24px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+canvas.erase{cursor:cell}
+.sel-box{position:absolute;border:1.5px dashed var(--text-muted);border-radius:4px;pointer-events:none;background:color-mix(in srgb,var(--text) 4%,transparent)}
+.empty-hint{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;color:var(--text-muted);text-align:center}
+.empty-hint p{margin:0}
+
+.dock{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px;border-radius:16px;background:var(--surface);box-shadow:var(--float)}
+.dock .sep{width:1px;height:24px;background:var(--line);margin:0 4px;flex:none}
+.tool{border:0;background:none;height:36px;min-width:36px;padding:0 10px;border-radius:10px;cursor:pointer;color:var(--text-muted);display:grid;place-items:center;white-space:nowrap;transition:background-color .14s ease,color .14s ease}
+.tool:hover{color:var(--text);background:var(--surface-2)}
+.tool[aria-pressed="true"]{background:var(--surface-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.tool svg{width:18px;height:18px}
+.clear-opt{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 8px 0 2px;font-size:13px;color:var(--text-muted);cursor:pointer;white-space:nowrap}
+.clear-opt input{accent-color:var(--text);margin:0}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2)}
+.seg button{border:0;background:none;height:30px;min-width:34px;border-radius:9px;cursor:pointer;color:var(--text-muted);display:grid;place-items:center;transition:background-color .14s ease,color .14s ease}
+.seg button[aria-checked="true"]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-secondary)}
+.seg .dotw{display:block;border-radius:999px;background:currentColor}
+.dock .btn{margin-left:4px}
+
+/* ---------- OCR panel ---------- */
+.ocr{width:340px;border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
+.ocr[hidden]{display:none}
+.ocr-head{padding:18px 20px 12px}
+.ocr-head h2{margin:0;font-size:20px;font-weight:500;letter-spacing:-.012em;line-height:1.3}
+.ocr-head h2 span{color:var(--text-muted);display:block}
+.meta{font-size:13px;color:var(--text-muted);margin:6px 0 0;letter-spacing:.02em}
+.ocr-body{flex:1;display:flex;flex-direction:column;padding:0 20px 16px;gap:12px;min-height:0}
+.ocr textarea{flex:1;min-height:120px;resize:none;border:0;border-radius:12px;padding:14px;background:var(--surface-2);line-height:1.7;outline:none;box-shadow:inset 0 0 0 1px var(--line)}
+.ocr textarea:focus{box-shadow:inset 0 0 0 1.5px var(--text-muted)}
+.ocr textarea::placeholder{color:var(--text-muted)}
+.ocr-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ocr-actions .spacer{flex:1}
+.engine{display:flex;flex-direction:column;gap:6px}
+.engine label{font-size:13px;color:var(--text-muted)}
+select{border:0;border-radius:10px;padding:8px 12px;background:var(--surface);box-shadow:var(--shadow-secondary);outline:none}
+select:focus-visible{outline:2px solid var(--accent-from);outline-offset:2px}
+
+/* ---------- status (bottom right) ---------- */
+.status{position:fixed;right:20px;bottom:20px;width:320px;padding:14px 16px;border-radius:16px;background:var(--surface);box-shadow:var(--float);z-index:30;transform:translateY(12px);opacity:0;pointer-events:none;transition:transform .22s cubic-bezier(.22,1,.36,1),opacity .18s ease}
+.status.show{transform:none;opacity:1;pointer-events:auto}
+.status .row{display:flex;align-items:baseline;gap:8px}
+.status .title{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.status .pct{color:var(--text-muted)}
+.status .sub{font-size:13px;color:var(--text-muted);margin-top:2px}
+.status .bar{height:4px;border-radius:999px;background:var(--surface-2);margin:10px 0;overflow:hidden}
+.status .bar i{display:block;height:100%;width:0;border-radius:inherit;background:var(--text);transition:width .3s ease}
+.status .bar.indet i{width:30%;animation:indet 1.2s cubic-bezier(.45,0,.55,1) infinite}
+@keyframes indet{from{transform:translateX(-100%)}to{transform:translateX(340%)}}
+.status .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.status .bar+.acts{margin-top:0}
+.status.error .title{color:var(--danger)}
+.status.clickable{cursor:pointer}
+
+.toast{position:fixed;left:50%;top:64px;transform:translate(-50%,-8px);padding:8px 16px;border-radius:999px;background:var(--text);color:var(--bg);font-size:13px;opacity:0;pointer-events:none;z-index:40;transition:opacity .16s ease,transform .2s cubic-bezier(.22,1,.36,1)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- settings sheet ---------- */
+.scrim{position:fixed;inset:0;background:rgba(21,20,19,.28);opacity:0;pointer-events:none;transition:opacity .2s ease;z-index:50}
+.scrim.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--bg);z-index:60;box-shadow:var(--float);transform:translateX(102%);transition:transform .26s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column}
+.sheet.show{transform:none}
+.sheet header{display:flex;align-items:center;padding:20px 24px;border-bottom:1px solid var(--line)}
+.sheet header h2{margin:0;flex:1;font-size:26px;font-weight:500;letter-spacing:-.012em}
+.sheet .scroll{overflow:auto;padding:8px 24px 40px}
+.sheet section{padding:20px 0;border-bottom:1px solid var(--line)}
+.sheet section:last-child{border-bottom:0}
+.sheet h3{margin:0 0 4px;font-size:15px;font-weight:600}
+.sheet .desc{margin:0 0 14px;color:var(--text-muted);font-size:13px;max-width:60ch}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0}
+.opt .l{display:flex;flex-direction:column}
+.opt .l small{font-size:13px;color:var(--text-muted)}
+.radio-seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-2);flex:none}
+.radio-seg label{position:relative}
+.radio-seg input{position:absolute;opacity:0}
+.radio-seg span{display:block;padding:5px 14px;border-radius:9px;cursor:pointer;color:var(--text-muted);font-size:13px;white-space:nowrap;transition:background-color .14s ease,color .14s ease}
+.radio-seg input:checked+span{background:var(--surface);color:var(--text);box-shadow:var(--shadow-secondary)}
+.radio-seg input:focus-visible+span{outline:2px solid var(--accent-from);outline-offset:2px}
+
+.server{border-radius:16px;padding:4px;box-shadow:0 0 0 1px var(--line);margin-top:12px}
+.server-in{border-radius:12px;background:var(--surface);padding:14px 16px}
+.server-top{display:flex;align-items:baseline;gap:10px}
+.server-top strong{font-weight:600}
+.server-top .url{color:var(--text-muted);font-size:13px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.models{margin-top:10px}
+.model .mn{display:flex;flex-direction:column;min-width:0}
+.model .mn span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model .mn small{font-size:13px;color:var(--text-muted)}
+.model select{padding:5px 10px;font-size:13px}
+.pad-row{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.pad-row:first-child{border-top:0}
+.pad-row select{padding:5px 10px;font-size:13px}
+.pad-note{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--surface-2);font-size:13px;color:var(--text-muted)}
+.pad-note p{margin:0 0 8px}
+.pad-note pre{margin:0;white-space:pre-wrap;word-break:break-all;font-size:13px;font-family:inherit;color:var(--text)}
+.test-ok::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#6E9A5B;margin-right:6px;vertical-align:1px}
+.test-ng::before{background:var(--danger)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.field label{font-size:13px;color:var(--text-muted)}
+.field textarea{border:0;border-radius:10px;padding:10px 12px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--line);resize:vertical;min-height:72px;outline:none;font-size:13px;line-height:1.6}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition-duration:0s!important;animation:none!important}
+}
+@media (max-width:820px){
+  .ocr{position:fixed;right:0;top:57px;bottom:0;width:100%;z-index:20}
+  .dock{bottom:12px;max-width:calc(100vw - 16px);overflow-x:auto}
+  .brand{font-size:18px}
+  .top-right .lbl{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">Ink<span class="accent-word">Send</span></div>
+    <div class="tabs" id="tabs" role="tablist"></div>
+    <div class="top-right">
+      <label class="switch" title="起動時は常にオフになります">
+        <input type="checkbox" id="ocrToggle">
+        <span class="track"></span><span class="lbl">文字起こし</span>
+      </label>
+      <button class="icon-btn" id="themeBtn" aria-label="テーマを切り替え">ダーク</button>
+      <button class="icon-btn" id="settingsBtn">設定</button>
+    </div>
+  </header>
+
+  <main class="work">
+    <div class="stage" id="stage">
+      <div class="paper"></div>
+      <canvas id="cv"></canvas>
+      <div class="sel-box" id="selBox" hidden></div>
+      <div class="empty-hint" id="emptyHint"><p>ここに描いて、そのままチャットへ貼り付けます</p></div>
+
+      <div class="dock" role="toolbar" aria-label="描画ツール">
+        <button class="tool" data-tool="pen" aria-pressed="true" title="ペン (P)" aria-label="ペン">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg>
+        </button>
+        <button class="tool" data-tool="eraser" aria-pressed="false" title="消しゴム (E)" aria-label="消しゴム">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 013 0l2 2a2 2 0 010 3L12 18H7z"/></svg>
+        </button>
+        <button class="tool" data-tool="select" aria-pressed="false" title="範囲を選択 (S)" aria-label="範囲を選択">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-dasharray="3 2.5"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+        </button>
+        <span class="sep"></span>
+        <div class="seg" role="radiogroup" aria-label="線の太さ" id="widths"></div>
+        <span class="sep"></span>
+        <button class="tool" id="undoBtn" title="元に戻す (Ctrl+Z)" aria-label="元に戻す">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg>
+        </button>
+        <button class="tool" id="clearBtn" title="書き込みをクリア">クリア</button>
+        <label class="clear-opt" title="オンのときは貼った画像も消します"><input type="checkbox" id="clearImgs"><span>画像も消す</span></label>
+        <button class="tool" id="addImgBtn" title="画像を追加">画像を追加</button>
+        <input type="file" accept="image/*" id="imgInput" hidden>
+        <button class="btn btn-secondary" id="ocrBtn" disabled title="文字起こし (Ctrl+Shift+T)">文字起こし</button>
+        <button class="btn btn-primary" id="copyBtn" title="画像をコピー (Ctrl+Shift+C)">画像をコピー →</button>
+      </div>
+    </div>
+
+    <aside class="ocr" id="ocrPanel" hidden>
+      <div class="ocr-head">
+        <h2>読み取ったテキスト<span id="ocrTabName">このタブ</span></h2>
+        <p class="meta" id="ocrMeta">まだ文字起こししていません</p>
+      </div>
+      <div class="ocr-body">
+        <div class="engine">
+          <label for="engineSel">使うモデル</label>
+          <select id="engineSel"></select>
+        </div>
+        <textarea id="ocrText" placeholder="「文字起こし」を押すと、選択範囲（未選択ならキャンバス全体）の文字がここに入ります。直してからコピーできます。"></textarea>
+        <div class="ocr-actions">
+          <button class="link-btn" id="ocrClear">結果を消す</button>
+          <span class="spacer"></span>
+          <button class="btn btn-secondary btn-small" id="copyText">テキストをコピー</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="status" id="status" role="status" aria-live="polite">
+  <div class="row"><span class="title" id="stTitle"></span><span class="pct" id="stPct"></span></div>
+  <div class="sub" id="stSub"></div>
+  <div class="bar" id="stBar"><i></i></div>
+  <div class="acts" id="stActs"></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="sheet" id="sheet" aria-label="設定">
+  <header><h2>設定</h2><button class="icon-btn" id="closeSheet">閉じる</button></header>
+  <div class="scroll">
+    <section>
+      <h3>NDLOCR-Lite</h3>
+      <p class="desc">アプリに同梱しています。追加のセットアップは不要です。</p>
+      <div class="opt">
+        <div class="l"><span>起動のしかた</span><small>常駐にすると2回目以降の待ち時間が短くなります</small></div>
+        <div class="radio-seg">
+          <label><input type="radio" name="ndlmode" value="each"><span>押したときだけ</span></label>
+          <label><input type="radio" name="ndlmode" value="resident"><span>常駐</span></label>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h3>画像の背景</h3>
+      <p class="desc">既定は白です。画像コピーと文字起こしで別々に選べます。</p>
+      <div class="opt">
+        <div class="l"><span>画像コピー</span><small>チャットに貼り付ける画像の背景です</small></div>
+        <div class="radio-seg">
+          <label><input type="radio" name="copybg" value="white"><span>白</span></label>
+          <label><input type="radio" name="copybg" value="transparent"><span>透過</span></label>
+        </div>
+      </div>
+      <div class="opt">
+        <div class="l"><span>文字起こし</span><small>読み取りが不安定なときは白のままにします</small></div>
+        <div class="radio-seg">
+          <label><input type="radio" name="ocrbg" value="white"><span>白</span></label>
+          <label><input type="radio" name="ocrbg" value="transparent"><span>透過</span></label>
+        </div>
+      </div>
+    </section>
+    <section>
+      <h3>ペンとタブレット</h3>
+      <p class="desc">Wacom CTL-6100 の ExpressKey とペンのサイドスイッチに操作を割り当てます。デモでは数字キー 1〜4 で ExpressKey を試せます。</p>
+      <div id="padRows"></div>
+      <div class="pad-note">
+        <p>ExpressKey を使うには udev ルールが必要です。ペンとサイドスイッチは、ルールがなくても使えます。</p>
+        <pre># /etc/udev/rules.d/70-inksend-wacom.rules
+SUBSYSTEM=="input", ATTRS{idVendor}=="056a", ATTRS{idProduct}=="xxxx", TAG+="uaccess"</pre>
+      </div>
+    </section>
+    <section>
+      <h3>モデルプロバイダー</h3>
+      <p class="desc">外部の llama.cpp サーバーを登録します。effort はモデルのテンプレートが対応しているときだけ効きます。オフならサーバーの既定に任せます。</p>
+      <div id="servers"></div>
+      <div style="margin-top:16px"><button class="btn btn-secondary btn-small" id="addServer">サーバーを追加</button></div>
+    </section>
+    <section>
+      <h3>文字起こしの指示</h3>
+      <p class="desc">外部モデル共通の指示です。モデルごとに上書きもできます。</p>
+      <div class="field">
+        <label for="prompt">指示文</label>
+        <textarea id="prompt">画像内の手書き文字を、原文どおりに書き起こしてください。改行と箇条書きは保ち、読めない箇所は推測せず［?］と書いてください。</textarea>
+      </div>
+    </section>
+  </div>
+</aside>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s);
+const KEY = 'inksend-demo-v1';
+const WIDTHS = [{id:'s',px:2,label:'細'},{id:'m',px:3.5,label:'中'},{id:'l',px:6,label:'太'},{id:'xl',px:10,label:'極太'}];
+const PAD_BTNS = [['ek1','ExpressKey 1'],['ek2','ExpressKey 2'],['ek3','ExpressKey 3'],['ek4','ExpressKey 4'],['sideLow','サイドスイッチ 下'],['sideUp','サイドスイッチ 上']];
+const PAD_ACTS = [['pen','ペン'],['eraser','消しゴム'],['toggle','ペン/消しゴム切り替え'],['select','選択'],['undo','元に戻す'],['redo','やり直し'],['clear','クリア'],['copy','画像をコピー'],['ocr','文字起こし'],['width','線の太さ切り替え'],['none','なし']];
+const PAD_MODES = [['tap','押すたびに'],['hold','押している間']];
+const defaultPad = () => ({ek1:{act:'undo',mode:'tap'},ek2:{act:'toggle',mode:'tap'},ek3:{act:'ocr',mode:'tap'},ek4:{act:'copy',mode:'tap'},sideLow:{act:'eraser',mode:'hold'},sideUp:{act:'undo',mode:'tap'}});
+const uid = () => Math.random().toString(36).slice(2,9);
+
+/* ---------- sample content ---------- */
+function wave(x,y,w,amp=3,step=7){const p=[];for(let i=0;i<=w;i+=step)p.push([x+i,y+Math.sin(i/9)*amp+(Math.random()-.5)*1.5]);return p}
+function box(x,y,w,h){
+  const j=()=>(Math.random()-.5)*1.6,c=[[x,y],[x+w,y],[x+w,y+h],[x,y+h],[x,y]],p=[];
+  for(let i=0;i<4;i++){const [ax,ay]=c[i],[bx,by]=c[i+1];for(let t=0;t<1;t+=.1)p.push([ax+(bx-ax)*t+j(),ay+(by-ay)*t+j()]);p.push([bx,by],[bx,by])}
+  return p;
+}
+function sampleLogin(){
+  const s=[];const add=(pts,w='m')=>s.push({w,pts});
+  add(box(140,90,380,330));add(wave(180,135,140,2,6),'l');
+  add(box(180,180,300,40),'s');add(wave(190,200,90,2,6),'s');
+  add(box(180,240,300,40),'s');add(wave(190,260,70,2,6),'s');
+  add(box(330,320,150,44));add(wave(350,342,80,2,6));
+  add([[560,200],[620,200],[612,192],[620,200],[612,208]]);
+  add(wave(640,190,170,3,6));add(wave(640,222,130,3,6));
+  return s;
+}
+function sampleList(){
+  const s=[];for(let i=0;i<4;i++){s.push({w:'l',pts:[[150,120+i*52],[152,121+i*52]]});s.push({w:'m',pts:wave(175,120+i*52,140+((i*67)%120),3,6)})}
+  return s;
+}
+const SAMPLE_OCR = {
+  '設定画面ラフ':'ログイン\nメールアドレス\nパスワード\n[ログイン]\n→ ボタンは右寄せ、角丸で',
+  'ToDoメモ':'・OCRの比較を土曜に\n・effortありとなしで手直しの量を見る\n・透過と白背景\n・tldrawのライセンス'
+};
+
+/* ---------- state ---------- */
+let state = load() || {
+  tabs:[
+    {id:uid(),name:'設定画面ラフ',strokes:sampleLogin(),images:[],ocr:null},
+    {id:uid(),name:'ToDoメモ',strokes:sampleList(),images:[],ocr:null},
+  ],
+  active:null,width:'m',theme:null,
+  servers:[
+    {id:uid(),name:'自宅のGPUマシン',url:'http://192.0.2.20:8080',key:true,models:[
+      {id:uid(),name:'Qwen3-VL-8B-Instruct',note:'Qwen3-VL ひな形',effort:'off',test:'ok'},
+      {id:uid(),name:'PaddleOCR-VL-1.5',note:'PaddleOCR-VL ひな形',effort:'off',test:null,noEffort:true}]},
+  ],
+  engine:'ndl',ndlmode:'each',ocrbg:'white',copybg:'white',pad:defaultPad()
+};
+state.active ||= state.tabs[0].id;
+state.copybg ||= 'white';
+state.pad ||= defaultPad();
+state.tabs.forEach(t=>t.images ||= []); // 以前の保存データには画像配列がない
+const undo = {}; // tabId -> stack (session only)
+let ocrOn = false; // always off on launch
+let tool = 'pen', selection = null, job = null, ndlWarm = false;
+
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast('自動保存に失敗しました。前回の保存内容は残っています')}}
+function load(){try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}}
+const tab = (id=state.active) => state.tabs.find(t=>t.id===id);
+
+/* ---------- theme ---------- */
+function applyTheme(){
+  const sys = matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+  const t = state.theme || sys;
+  document.documentElement.dataset.theme = t;
+  $('#themeBtn').textContent = t==='dark'?'ライト':'ダーク';
+  draw();
+}
+$('#themeBtn').onclick = () => {state.theme = document.documentElement.dataset.theme==='dark'?'light':'dark';save();applyTheme()};
+
+/* ---------- tabs ---------- */
+let dragId=null;
+function renderTabs(){
+  const el=$('#tabs');el.innerHTML='';
+  state.tabs.forEach(t=>{
+    const d=document.createElement('div');
+    d.className='tab';d.setAttribute('role','tab');d.draggable=true;d.dataset.id=t.id;
+    d.setAttribute('aria-selected',t.id===state.active);
+    d.innerHTML=(job&&job.tabId===t.id?'<span class="busy" title="文字起こし中"></span>':'')+`<span class="name"></span><button class="close" aria-label="タブを閉じる">×</button>`;
+    d.querySelector('.name').textContent=t.name;
+    d.onclick=e=>{if(e.target.closest('.close'))return;switchTab(t.id)};
+    d.ondblclick=()=>rename(d,t);
+    d.querySelector('.close').onclick=()=>closeTab(t.id);
+    d.ondragstart=e=>{dragId=t.id;d.classList.add('dragging');e.dataTransfer.effectAllowed='move'};
+    d.ondragend=()=>{dragId=null;renderTabs()};
+    d.ondragover=e=>{e.preventDefault();document.querySelectorAll('.drop-before').forEach(x=>x.classList.remove('drop-before'));if(dragId!==t.id)d.classList.add('drop-before')};
+    d.ondrop=e=>{e.preventDefault();if(!dragId||dragId===t.id)return;const from=state.tabs.findIndex(x=>x.id===dragId);const [m]=state.tabs.splice(from,1);state.tabs.splice(state.tabs.findIndex(x=>x.id===t.id),0,m);save();renderTabs()};
+    el.appendChild(d);
+  });
+  const add=document.createElement('button');add.className='add-tab';add.textContent='+';add.title='新しいタブ';add.setAttribute('aria-label','新しいタブ');
+  add.onclick=newTab;el.appendChild(add);
+}
+function rename(d,t){
+  const n=d.querySelector('.name');const i=document.createElement('input');i.value=t.name;n.replaceWith(i);i.focus();i.select();
+  let finished=false;
+  const done=ok=>{if(finished)return;finished=true;if(ok&&i.value.trim())t.name=i.value.trim();save();renderTabs();renderOcr()};
+  i.onkeydown=e=>{if(e.key==='Enter')done(true);if(e.key==='Escape')done(false)};i.onblur=()=>done(true);
+}
+function newTab(){const n=state.tabs.length+1;const t={id:uid(),name:`メモ ${n}`,strokes:[],images:[],ocr:null};state.tabs.push(t);switchTab(t.id)}
+function switchTab(id){state.active=id;selection=null;save();renderTabs();renderOcr();draw()}
+function closeTab(id){
+  const t=tab(id);
+  if((t.strokes.length||t.images.length)&&!confirm(`「${t.name}」には描画があります。閉じますか？`))return;
+  if(job&&job.tabId===id)cancelJob(true);
+  const i=state.tabs.findIndex(x=>x.id===id);state.tabs.splice(i,1);delete undo[id];
+  if(!state.tabs.length)state.tabs.push({id:uid(),name:'メモ 1',strokes:[],images:[],ocr:null});
+  if(state.active===id)state.active=(state.tabs[i]||state.tabs[i-1]).id;
+  save();renderTabs();renderOcr();draw();
+}
+
+/* ---------- widths & tools ---------- */
+function renderWidths(){
+  const el=$('#widths');el.innerHTML='';
+  WIDTHS.forEach(w=>{const b=document.createElement('button');b.setAttribute('role','radio');b.title=`線の太さ: ${w.label}`;b.setAttribute('aria-label',w.label);b.setAttribute('aria-checked',state.width===w.id);
+    const s=Math.max(4,w.px+2);b.innerHTML=`<span class="dotw" style="width:${s}px;height:${s}px"></span>`;
+    b.onclick=()=>{state.width=w.id;save();renderWidths();setTool('pen')};el.appendChild(b)});
+}
+function setTool(t){tool=t;if(t!=='select'&&selImg){selImg=null;draw()}document.querySelectorAll('[data-tool]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.tool===t));cv.classList.toggle('erase',t==='eraser')}
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+
+/* ---------- canvas ---------- */
+const cv=$('#cv'),ctx=cv.getContext('2d');
+function resize(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);draw()}
+const ink=()=>getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
+const wpx=id=>WIDTHS.find(w=>w.id===id).px;
+function strokePath(c,s,color,ox=0,oy=0){
+  c.strokeStyle=color;c.lineWidth=wpx(s.w);c.lineCap='round';c.lineJoin='round';c.beginPath();
+  const p=s.pts;c.moveTo(p[0][0]-ox,p[0][1]-oy);
+  if(p.length<3){p.forEach(q=>c.lineTo(q[0]-ox+.01,q[1]-oy))}
+  else{for(let i=1;i<p.length-1;i++){const mx=(p[i][0]+p[i+1][0])/2,my=(p[i][1]+p[i+1][1])/2;c.quadraticCurveTo(p[i][0]-ox,p[i][1]-oy,mx-ox,my-oy)}c.lineTo(p.at(-1)[0]-ox,p.at(-1)[1]-oy)}
+  c.stroke();
+}
+let cur=null,erasing=false;
+let selImg=null,drag=null; // 選択中の画像 id とドラッグ情報
+const accent=()=>getComputedStyle(document.documentElement).getPropertyValue('--accent-from').trim();
+function imgAt(t,[x,y]){for(let i=t.images.length-1;i>=0;i--){const im=t.images[i];if(x>=im.x&&x<=im.x+im.w&&y>=im.y&&y<=im.y+im.h)return im}return null} // 上にある画像から調べる
+const onHandle=(im,[x,y])=>!!im&&Math.abs(x-im.x-im.w)<=6&&Math.abs(y-im.y-im.h)<=6; // 右下の12px四方の持ち手
+const imgCache=new Map(); // im.id -> HTMLImageElement
+function getImg(im){
+  let g=imgCache.get(im.id);
+  if(!g){g=new Image();g.onload=()=>draw();imgCache.set(im.id,g);g.src=im.src;return null}
+  return g.complete&&g.naturalWidth?g:null; // 読み込み前は描画しない
+}
+function draw(){
+  if(!cv.width)return;const t=tab();const r=cv.getBoundingClientRect();
+  ctx.clearRect(0,0,r.width,r.height);const col=ink();
+  if(selImg&&!t.images.some(im=>im.id===selImg))selImg=null; // 元に戻すやクリアで画像が消えたら選択も解く
+  t.images.forEach(im=>{const g=getImg(im);if(g)ctx.drawImage(g,im.x,im.y,im.w,im.h)});
+  t.strokes.forEach(s=>strokePath(ctx,s,col));
+  if(cur)strokePath(ctx,cur,col);
+  const si=tool==='select'?t.images.find(im=>im.id===selImg):null;
+  if(si){const a=accent();ctx.save();ctx.strokeStyle=a;ctx.lineWidth=1.5;ctx.setLineDash([5,4]);ctx.strokeRect(si.x-1,si.y-1,si.w+2,si.h+2);ctx.setLineDash([]);ctx.fillStyle=a;ctx.fillRect(si.x+si.w-5,si.y+si.h-5,10,10);ctx.restore()}
+  $('#emptyHint').hidden=t.strokes.length>0||t.images.length>0||!!cur;
+  const sb=$('#selBox');if(selection){const n=norm(selection);Object.assign(sb.style,{left:n.x+'px',top:n.y+'px',width:n.w+'px',height:n.h+'px'});sb.hidden=false}else sb.hidden=true;
+}
+const norm=s=>({x:Math.min(s.x0,s.x1),y:Math.min(s.y0,s.y1),w:Math.abs(s.x1-s.x0),h:Math.abs(s.y1-s.y0)});
+function pushUndo(t=tab()){(undo[t.id] ||= []).push(JSON.stringify({strokes:t.strokes,images:t.images}));if(undo[t.id].length>100)undo[t.id].shift()}
+function doUndo(){
+  const st=undo[state.active];if(!st||!st.length)return toast('これ以上戻せません');
+  const s=JSON.parse(st.pop()),t=tab();t.strokes=s.strokes;t.images=s.images||[];save();draw();
+}
+const pt=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+function hit(s,[x,y]){const tol=wpx(s.w)/2+6;return s.pts.some(p=>Math.hypot(p[0]-x,p[1]-y)<tol)}
+let padHold={}; // id -> 押している間モードで退避した前のツール
+function runPad(id,down){
+  const a=state.pad[id];if(!a)return;
+  const held=id in padHold;
+  if(a.mode==='hold'){
+    if(down){if(!held){padHold[id]=tool;setTool(a.act)}}
+    else if(held){const prev=padHold[id];delete padHold[id];setTool(prev)}
+    return;
+  }
+  if(!down||a.act==='none')return;
+  if(a.act==='pen'||a.act==='eraser'||a.act==='select')setTool(a.act);
+  else if(a.act==='toggle')setTool(tool==='eraser'?'pen':'eraser');
+  else if(a.act==='undo')doUndo();
+  else if(a.act==='redo')toast('やり直しはデモでは動きません');
+  else if(a.act==='clear')$('#clearBtn').click();
+  else if(a.act==='copy')copyImage();
+  else if(a.act==='ocr'){if(!ocrOn)return toast('文字起こしがオフです');startOcr()}
+  else if(a.act==='width'){state.width=WIDTHS[(WIDTHS.findIndex(w=>w.id===state.width)+1)%WIDTHS.length].id;save();renderWidths()}
+}
+let prevBtns=0;
+function sideCheck(e){ // サイドスイッチ（下=中ボタン・上=右ボタン）の押下と解放を見る
+  const lo=e.buttons&4,up=e.buttons&2;
+  if(lo!==(prevBtns&4))runPad('sideLow',!!lo);
+  if(up!==(prevBtns&2))runPad('sideUp',!!up);
+  prevBtns=e.buttons;
+}
+const releaseSide=()=>{for(const k of ['sideLow','sideUp'])if(k in padHold)runPad(k,false)};
+cv.onpointerdown=e=>{
+  sideCheck(e);
+  if(e.button!==0)return; // 描くのはペン先（主ボタン）だけ
+  cv.setPointerCapture(e.pointerId);const p=pt(e);
+  if(tool==='pen'){cur={w:state.width,pts:[p]};selection=null}
+  else if(tool==='eraser'){pushUndo();erasing=true;eraseAt(p)}
+  else{
+    const t=tab(),sel=t.images.find(im=>im.id===selImg);
+    if(sel&&onHandle(sel,p)){drag={mode:'resize',id:sel.id,x0:p[0],y0:p[1],w:sel.w,h:sel.h,r:sel.h/sel.w}} // 持ち手をつかんだら拡大縮小
+    else{
+      const im=imgAt(t,p);
+      if(im){selImg=im.id;drag={mode:'move',id:im.id,dx:p[0]-im.x,dy:p[1]-im.y}}
+      else{selImg=null;selection={x0:p[0],y0:p[1],x1:p[0],y1:p[1]}}
+    }
+  }
+  draw();
+};
+cv.onpointermove=e=>{
+  sideCheck(e);
+  const p=pt(e);
+  if(cur){cur.pts.push(p);draw()}
+  else if(erasing)eraseAt(p);
+  else if(drag){
+    const im=tab().images.find(x=>x.id===drag.id);
+    if(!im){drag=null;selImg=null;draw();return}
+    if(!drag.moved){pushUndo();drag.moved=true} // クリックだけなら元に戻す履歴を積まない
+    if(drag.mode==='move'){im.x=p[0]-drag.dx;im.y=p[1]-drag.dy}
+    else{const k=Math.max((drag.w+p[0]-drag.x0)/drag.w,(drag.h+p[1]-drag.y0)/drag.h),w=Math.max(24,drag.w*k);im.w=w;im.h=w*drag.r} // 比率を保ったまま左上基準に拡大縮小
+    draw();
+  }
+  else if(selection&&e.buttons){selection.x1=p[0];selection.y1=p[1];draw()}
+};
+cv.onpointerup=e=>{
+  sideCheck(e);releaseSide();
+  if(cur){pushUndo();tab().strokes.push(cur);cur=null;save()}
+  erasing=false;
+  if(drag){if(drag.moved)save();drag=null}
+  if(selection){const n=norm(selection);if(n.w<6||n.h<6)selection=null}
+  draw();
+};
+cv.addEventListener('pointercancel',()=>{sideCheck({buttons:0});releaseSide();cur=null;erasing=false;drag=null;draw()});
+cv.addEventListener('pointerleave',()=>{sideCheck({buttons:0});releaseSide()});
+cv.addEventListener('contextmenu',e=>e.preventDefault()); // 右クリックメニューを出さない
+cv.addEventListener('mousedown',e=>{if(e.button===1)e.preventDefault()}); // 中クリックの自動スクロールを抑える
+function eraseAt(p){const t=tab();const n=t.strokes.filter(s=>!hit(s,p));if(n.length!==t.strokes.length){t.strokes=n;save();draw()}}
+$('#undoBtn').onclick=doUndo;
+$('#clearBtn').onclick=()=>{
+  const t=tab(),all=$('#clearImgs').checked;
+  if(!t.strokes.length&&(!all||!t.images.length))return;
+  pushUndo();t.strokes=[];if(all)t.images=[];selection=null;save();draw();
+  toast(all?'すべてクリアしました。Ctrl+Z で戻せます':'書き込みをクリアしました。Ctrl+Z で戻せます');
+};
+
+/* ---------- pasted images (drawn under the strokes, never erased) ---------- */
+function addImageFile(file){
+  if(!file||!file.type.startsWith('image/'))return toast('画像を読み込めませんでした');
+  const target=tab(); // 読み込み中にタブを切り替えても、貼ったタブに載せる
+  const rd=new FileReader();
+  rd.onerror=()=>toast('画像を読み込めませんでした');
+  rd.onload=()=>{
+    const probe=new Image();
+    probe.onerror=()=>toast('画像を読み込めませんでした');
+    probe.onload=()=>{
+      const t=tab(target.id);if(!t)return; // 途中で閉じられたタブには載せない
+      const r=cv.getBoundingClientRect();
+      const w=probe.naturalWidth||1,h=probe.naturalHeight||1;
+      const k=Math.min(r.width*.8/w,r.height*.8/h,1); // 拡大せず、見える範囲の8割に収める
+      const iw=w*k,ih=h*k;
+      const im={id:uid(),src:rd.result,x:(r.width-iw)/2,y:(r.height-ih)/2,w:iw,h:ih};
+      imgCache.set(im.id,probe); // 読み込み済みの画像をそのまま使う
+      pushUndo(t);t.images.push(im);save();draw();toast('画像を追加しました');
+    };
+    probe.src=rd.result;
+  };
+  rd.readAsDataURL(file);
+}
+addEventListener('paste',e=>{
+  const ae=document.activeElement;
+  if(ae&&(ae.matches('input,textarea')||ae.isContentEditable))return; // 入力中の貼り付けには触れない
+  const item=[...(e.clipboardData?.items||[])].find(i=>i.kind==='file'&&i.type.startsWith('image/'));
+  if(!item)return;
+  const f=item.getAsFile();if(!f)return;
+  e.preventDefault();addImageFile(f);
+});
+const stage=$('#stage');
+const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files'); // タブの並び替えドラッグ（Files を運ばない）と区別する
+stage.addEventListener('dragover',e=>{if(hasFiles(e))e.preventDefault()});
+stage.addEventListener('drop',e=>{
+  if(!hasFiles(e))return;
+  e.preventDefault();
+  const f=[...(e.dataTransfer?.files||[])].find(f=>f.type.startsWith('image/'));
+  if(f)addImageFile(f);
+});
+$('#addImgBtn').onclick=()=>$('#imgInput').click();
+$('#imgInput').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f)addImageFile(f)};
+
+/* ---------- export ---------- */
+function exportPng(tabId,{bg}={}){
+  const t=tab(tabId);if(!t.strokes.length&&!t.images.length)return null;
+  let strokes=t.strokes,images=t.images;
+  if(selection&&tabId===state.active){
+    const n=norm(selection);
+    strokes=strokes.filter(s=>s.pts.some(p=>p[0]>=n.x&&p[0]<=n.x+n.w&&p[1]>=n.y&&p[1]<=n.y+n.h));
+    images=images.filter(im=>im.x<n.x+n.w&&im.x+im.w>n.x&&im.y<n.y+n.h&&im.y+im.h>n.y);
+    if(!strokes.length&&!images.length)return null;
+  }
+  const xs=strokes.flatMap(s=>s.pts.map(p=>p[0])).concat(images.flatMap(im=>[im.x,im.x+im.w])),
+        ys=strokes.flatMap(s=>s.pts.map(p=>p[1])).concat(images.flatMap(im=>[im.y,im.y+im.h])),pad=24;
+  const b={x:Math.min(...xs)-pad,y:Math.min(...ys)-pad};b.w=Math.max(...xs)+pad-b.x;b.h=Math.max(...ys)+pad-b.y;
+  const c=document.createElement('canvas'),k=2;c.width=b.w*k;c.height=b.h*k;const x=c.getContext('2d');x.scale(k,k);
+  if(bg){x.fillStyle=bg;x.fillRect(0,0,b.w,b.h)}
+  images.forEach(im=>{const g=getImg(im);if(g)x.drawImage(g,im.x-b.x,im.y-b.y,im.w,im.h)});
+  strokes.forEach(s=>strokePath(x,s,'#1A1816',b.x,b.y));
+  return c;
+}
+$('#copyBtn').onclick=copyImage;
+async function copyImage(){
+  const c=exportPng(state.active,{bg:state.copybg==='white'?'#FFFFFF':null});if(!c)return toast('描画がありません');
+  try{const blob=await new Promise(r=>c.toBlob(r,'image/png'));await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);toast(state.copybg==='white'?(selection?'選択範囲をコピーしました':'画像をコピーしました'):(selection?'選択範囲を透過PNGでコピーしました':'透過PNGでコピーしました'))}
+  catch(e){toast('この環境ではクリップボードに書き込めませんでした')}
+}
+
+/* ---------- OCR panel ---------- */
+function engines(){const l=[{id:'ndl',label:'NDLOCR-Lite ver.2（内蔵）'}];state.servers.forEach(s=>s.models.forEach(m=>l.push({id:m.id,label:`${m.name}（${s.name}）`})));return l}
+function renderEngines(){const sel=$('#engineSel');sel.innerHTML='';engines().forEach(e=>sel.add(new Option(e.label,e.id)));sel.value=state.engine}
+$('#engineSel').onchange=e=>{if(job){cancelJob(false);hideStatus();toast('モデルを変えたので、実行中の文字起こしを中止しました')}state.engine=e.target.value;save()};
+function renderOcr(){
+  $('#ocrPanel').hidden=!ocrOn;$('#ocrBtn').disabled=!ocrOn||!!job;
+  const t=tab();$('#ocrTabName').textContent=t.name;
+  $('#ocrText').value=t.ocr?.text||'';
+  $('#ocrMeta').textContent=t.ocr?`${t.ocr.engine}・${t.ocr.at}${t.ocr.edited?'・手直しあり':''}`:'まだ文字起こししていません';
+  resize();
+}
+$('#ocrToggle').onchange=e=>{ocrOn=e.target.checked;if(!ocrOn&&job){cancelJob(false);hideStatus();toast('文字起こしをオフにしたので、処理を中止しました')}if(!ocrOn)ndlWarm=false;renderOcr()};
+$('#ocrText').oninput=e=>{const t=tab();t.ocr ||= {engine:'手入力',at:now()};t.ocr.text=e.target.value;t.ocr.edited=true;save();$('#ocrMeta').textContent=`${t.ocr.engine}・${t.ocr.at}・手直しあり`};
+$('#ocrClear').onclick=()=>{tab().ocr=null;save();renderOcr()};
+$('#copyText').onclick=async()=>{const v=$('#ocrText').value;if(!v)return toast('コピーするテキストがありません');try{await navigator.clipboard.writeText(v);toast('テキストをコピーしました')}catch(e){toast('この環境ではクリップボードに書き込めませんでした')}};
+const now=()=>new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'});
+
+/* ---------- OCR job (simulated) ---------- */
+$('#ocrBtn').onclick=()=>startOcr();
+function startOcr(){
+  if(!ocrOn||job)return;const t=tab();
+  const c=exportPng(t.id,{bg:state.ocrbg==='white'?'#FFFFFF':null});
+  if(!c)return toast('描画がありません');
+  const eng=engines().find(e=>e.id===state.engine);
+  const ndl=state.engine==='ndl';
+  const steps=[{label:'画像を準備中',ms:500}];
+  if(ndl&&!(state.ndlmode==='resident'&&ndlWarm))steps.push({label:'NDLOCR-Lite を起動中',ms:1400});
+  if(!ndl)steps.push({label:'サーバーに送信中',ms:700});
+  steps.push({label:ndl?'行を認識中':'モデルが読み取り中',ms:ndl?2400:3600,measured:ndl});
+  job={tabId:t.id,tabName:t.name,engine:eng.label.replace(/（.*/,''),steps,i:0,t0:performance.now(),timers:[]};
+  renderTabs();renderOcr();runStep();
+}
+function runStep(){
+  const j=job;if(!j)return;const s=j.steps[j.i];
+  showStatus({title:`「${j.tabName}」を文字起こし中`,sub:`${j.engine}・${s.label}`,pct:s.measured?0:null,acts:[['中止',()=>{cancelJob(false);showStatus({title:'中止しました',sub:`「${j.tabName}」`,done:true});hideLater(2500)}]]});
+  if(s.measured){let p=0;const tick=()=>{if(job!==j)return;p+=Math.random()*12+4;if(p>=100){setPct(100);next(j);return}setPct(Math.round(p));j.timers.push(setTimeout(tick,s.ms/12))};j.timers.push(setTimeout(tick,s.ms/12))}
+  else j.timers.push(setTimeout(()=>next(j),s.ms));
+}
+function next(j){if(job!==j)return;j.i++;if(j.i<j.steps.length)return runStep();finish(j)}
+function finish(j){
+  if(state.ndlmode==='resident'&&state.engine==='ndl')ndlWarm=true;
+  const t=tab(j.tabId);job=null;
+  if(!t){hideStatus();renderTabs();renderOcr();return} // tab deleted: discard result
+  if(Math.random()<0.15){
+    showStatus({title:'読み取りに失敗しました',sub:`${j.engine}: サーバーが応答しませんでした（デモ用の失敗）`,error:true,acts:[['閉じる',hideStatus],['再試行',()=>{switchTab(j.tabId);startOcr()}]]});
+  }else{
+    const text=SAMPLE_OCR[t.name]||'（手書きの文字を読み取った結果がここに入ります）';
+    t.ocr={text,engine:j.engine,at:now(),edited:false};save();
+    const away=j.tabId!==state.active;
+    showStatus({title:'文字起こしが終わりました',sub:`「${t.name}」・${((performance.now()-j.t0)/1000).toFixed(1)}秒${away?'・押すとタブへ移動':''}`,done:true,goto:away?j.tabId:null});
+    hideLater(4000);
+  }
+  renderTabs();renderOcr();
+}
+function cancelJob(silent){if(!job)return;job.timers.forEach(clearTimeout);job=null;if(silent)hideStatus();renderTabs();renderOcr()}
+
+/* ---------- status UI ---------- */
+let hideT=null;
+function showStatus({title,sub,pct=null,acts=[],error=false,done=false,goto=null}){
+  clearTimeout(hideT);const el=$('#status');
+  el.className='status show'+(error?' error':'')+(goto?' clickable':'');
+  $('#stTitle').textContent=title;$('#stSub').textContent=sub;
+  const bar=$('#stBar');bar.hidden=done||error;bar.classList.toggle('indet',pct===null);setPct(done||error?null:pct);
+  const a=$('#stActs');a.innerHTML='';a.hidden=!acts.length;
+  acts.forEach(([l,fn],i)=>{const b=document.createElement('button');b.className='btn btn-small '+(error&&i===acts.length-1?'btn-primary':'btn-secondary');b.textContent=l;b.onclick=e=>{e.stopPropagation();fn()};a.appendChild(b)});
+  el.onclick=goto?()=>{if(tab(goto))switchTab(goto);hideStatus()}:null;
+}
+function setPct(p){$('#stPct').textContent=p==null?'':p+'%';$('#stBar i').style.width=p==null?'':p+'%'}
+function hideStatus(){$('#status').classList.remove('show')}
+function hideLater(ms){clearTimeout(hideT);hideT=setTimeout(hideStatus,ms)}
+
+/* ---------- settings ---------- */
+const openSheet=v=>{$('#sheet').classList.toggle('show',v);$('#scrim').classList.toggle('show',v)};
+$('#settingsBtn').onclick=()=>{renderServers();renderPad();openSheet(true)};
+$('#closeSheet').onclick=$('#scrim').onclick=()=>openSheet(false);
+document.querySelectorAll('input[name=ndlmode]').forEach(r=>{r.checked=r.value===state.ndlmode;r.onchange=()=>{state.ndlmode=r.value;if(r.value==='each')ndlWarm=false;save()}});
+document.querySelectorAll('input[name=copybg]').forEach(r=>{r.checked=r.value===state.copybg;r.onchange=()=>{state.copybg=r.value;save()}});
+document.querySelectorAll('input[name=ocrbg]').forEach(r=>{r.checked=r.value===state.ocrbg;r.onchange=()=>{state.ocrbg=r.value;save()}});
+function renderServers(){
+  const el=$('#servers');el.innerHTML='';
+  state.servers.forEach(s=>{
+    const w=document.createElement('div');w.className='server';
+    w.innerHTML=`<div class="server-in"><div class="server-top"><strong></strong><span class="url"></span><button class="link-btn" data-act="del">削除</button></div><div class="models"></div><div style="margin-top:10px"><button class="link-btn" data-act="addm">モデルを追加</button></div></div>`;
+    w.querySelector('strong').textContent=s.name;w.querySelector('.url').textContent=s.url+(s.key?'・APIキーあり':'');
+    const ms=w.querySelector('.models');
+    s.models.forEach(m=>{
+      const r=document.createElement('div');r.className='model';
+      r.innerHTML=`<div class="mn"><span></span><small></small></div><select aria-label="effort"></select><button class="btn btn-secondary btn-small">接続テスト</button>`;
+      r.querySelector('.mn span').textContent=m.name;
+      const sm=r.querySelector('small');
+      const res=()=>{sm.className='';sm.textContent=m.note;if(m.test==='ok'){sm.className='test-ok';sm.textContent='見本画像を読み取れました'}if(m.test==='ng'){sm.className='test-ok test-ng';sm.textContent='画像を受け取れませんでした'}if(m.test==='run')sm.textContent='テスト画像を送信中…'};res();
+      const sel=r.querySelector('select');
+      (m.noEffort?[['off','effort 非対応']]:[['off','effort オフ'],['low','low'],['medium','medium'],['high','high']]).forEach(([v,l])=>sel.add(new Option(l,v)));
+      sel.value=m.effort;sel.disabled=!!m.noEffort;sel.onchange=()=>{m.effort=sel.value;save()};
+      r.querySelector('button').onclick=()=>{m.test='run';res();setTimeout(()=>{m.test=Math.random()<.8?'ok':'ng';save();res()},1200)};
+      ms.appendChild(r);
+    });
+    w.querySelector('[data-act=del]').onclick=()=>{if(!confirm(`「${s.name}」を削除しますか？`))return;state.servers=state.servers.filter(x=>x!==s);if(!engines().some(e=>e.id===state.engine))state.engine='ndl';save();renderServers();renderEngines()};
+    w.querySelector('[data-act=addm]').onclick=()=>{const n=prompt('モデル名（サーバーに合わせて入力）','Qwen3-VL-4B-Instruct');if(!n)return;s.models.push({id:uid(),name:n,note:'未テスト',effort:'off',test:null});save();renderServers();renderEngines()};
+    el.appendChild(w);
+  });
+}
+$('#addServer').onclick=()=>{const name=prompt('サーバーの名前','ノートPCの llama.cpp');if(!name)return;const url=prompt('URL','http://127.0.0.1:8080');if(!url)return;state.servers.push({id:uid(),name,url,key:false,models:[]});save();renderServers();renderEngines()};
+function renderPad(){
+  const box=$('#padRows');box.innerHTML='';
+  const holdable=a=>a==='pen'||a==='eraser'||a==='select';
+  for(const [id,label] of PAD_BTNS){
+    const a=state.pad[id]||(state.pad[id]={act:'none',mode:'tap'});
+    const row=document.createElement('div');row.className='pad-row';
+    const name=document.createElement('span');name.textContent=label;
+    const as=document.createElement('select');as.setAttribute('aria-label',`${label} の操作`);
+    for(const [v,t] of PAD_ACTS)as.add(new Option(t,v));
+    as.value=a.act;
+    const ms=document.createElement('select');ms.setAttribute('aria-label',`${label} の動き方`);
+    for(const [v,t] of PAD_MODES)ms.add(new Option(t,v));
+    if(!holdable(a.act)){a.mode='tap';ms.disabled=true}
+    ms.value=a.mode;
+    as.onchange=()=>{a.act=as.value;if(!holdable(a.act))a.mode='tap';save();renderPad()};
+    ms.onchange=()=>{a.mode=ms.value;save();renderPad()};
+    row.append(name,as,ms);box.append(row);
+  }
+}
+
+/* ---------- shortcuts (InkSend only, not while typing) ---------- */
+addEventListener('keydown',e=>{
+  if(e.target.closest('input,textarea,select'))return;
+  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&k==='c'){e.preventDefault();copyImage()}
+  else if((e.ctrlKey||e.metaKey)&&e.shiftKey&&k==='t'){e.preventDefault();startOcr()}
+  else if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();doUndo()}
+  else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&(k==='delete'||k==='backspace')&&selImg){
+    e.preventDefault();const t=tab();pushUndo();t.images=t.images.filter(im=>im.id!==selImg);selImg=null;save();draw();toast('画像を削除しました。Ctrl+Z で戻せます');
+  }
+  else if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^[1-4]$/.test(e.key)){if(!e.repeat)runPad('ek'+e.key,true)} // ExpressKey の模擬
+  else if(!e.ctrlKey&&!e.metaKey&&!e.altKey){if(k==='p')setTool('pen');if(k==='e')setTool('eraser');if(k==='s')setTool('select');if(k==='escape'){selection=null;selImg=null;draw();openSheet(false)}}
+});
+addEventListener('keyup',e=>{
+  if(e.target.closest('input,textarea,select'))return;
+  if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&/^[1-4]$/.test(e.key))runPad('ek'+e.key,false);
+});
+
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2200)}
+
+addEventListener('resize',resize);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+renderTabs();renderWidths();renderEngines();renderOcr();applyTheme();
+})();
+</script>
+</body>
+</html>

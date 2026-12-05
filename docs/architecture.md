@@ -6,7 +6,7 @@
 
 - Tauri v2(Rust)+ React 19 + TypeScript + Vite + tldraw 5
 - パッケージ管理は pnpm。フロントのテストは Vitest、Rust のテストは `cargo test`
-- 見た目はデモ(`../inksend-demo/index.html`)に合わせる。色は温かい無彩色のトークンとアクセント 1 色(琥珀)、書体は IBM Plex Sans JP
+- 見た目はデモ(`docs/design-demo.html`)に合わせる。色は温かい無彩色のトークンとアクセント 1 色(琥珀)、書体は IBM Plex Sans JP
 
 ## 画面
 
@@ -28,6 +28,7 @@
 - Rust のコマンド
   - `load_state() -> Option<String>`: ファイルがなければ `None`
   - `save_state(json: String)`: 一時ファイルに書いてから名前を変えて置き換える。失敗しても前の `state.json` は残る
+- `state.json` の形は `{ tabs: Tab[], activeId, theme: "light" | "dark" | null, docs: { [tabId]: document } }`。`theme` が `null` なら OS の設定に従う。読み書きの変換は `src/lib/persist.ts` の純粋関数(`serialize` / `parse`)にまとめ、Vitest で確かめる。`parse` は形が合わなければ `null` を返し、`docs` にないタブは空のキャンバスとして扱う
 - フロントはストアの変更を受けて 500ms まとめてから保存する。保存に失敗したら通知を出す
 - 読み込んだ JSON が壊れていたら、そのファイルを `state.broken.json` に退避し、エラーを表示して空のタブ 1 つで始める
 
