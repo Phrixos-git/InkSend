@@ -1,0 +1,89 @@
+import { describe, it, expect } from 'vitest'
+
+import { parse, serialize, type Persisted } from './persist'
+import type { Tab } from './tabs'
+
+const t = (id: string, name: string): Tab => ({ id, name })
+
+const p = (overrides: Partial<Persisted> = {}): Persisted => ({
+  tabs: [t('a', 'タブ 1'), t('b', 'タブ 2')],
+  activeId: 'a',
+  theme: 'dark',
+  docs: { a: { version: 1 }, b: { version: 2 } },
+  ...overrides,
+})
+
+const withTheme = (theme: unknown) => JSON.stringify({ ...p(), theme })
+const withDocs = (docs: unknown) => JSON.stringify({ ...p(), docs })
+
+describe('serialize', () => {
+  it('writes tabs, activeId, theme and docs', () => {
+    expect(JSON.parse(serialize(p()))).toEqual(p())
+  })
+
+  it('drops docs whose tab no longer exists', () => {
+    const state = p({ docs: { a: { version: 1 }, gone: { version: 9 } } })
+    expect(JSON.parse(serialize(state)).docs).toEqual({ a: { version: 1 } })
+  })
+})
+
+describe('parse', () => {
+  it('round trips a serialized state', () => {
+    expect(parse(serialize(p()))).toEqual(p())
+  })
+
+  it('round trips a null theme and tabs without docs', () => {
+    const original = p({ theme: null, docs: {} })
+    expect(parse(serialize(original))).toEqual(original)
+  })
+
+  it('drops docs whose tab no longer exists', () => {
+    expect(parse(withDocs({ a: 1, gone: 9 }))?.docs).toEqual({ a: 1 })
+  })
+
+  it('keeps doc values as-is', () => {
+    const doc = { pages: { p1: { id: 'p1' } }, assets: [] }
+    expect(parse(withDocs({ a: doc, b: 42 }))?.docs).toEqual({ a: doc, b: 42 })
+  })
+
+  it('returns null for invalid JSON', () => {
+    expect(parse('')).toBeNull()
+    expect(parse('not json')).toBeNull()
+    expect(parse('{')).toBeNull()
+  })
+
+  it('returns null for JSON that is not an object', () => {
+    for (const json of ['[]', '[1,2]', '42', 'null', '"text"']) expect(parse(json)).toBeNull()
+  })
+
+  it('returns null for invalid tabs', () => {
+    const bad = [
+      { tabs: [], activeId: 'a' },
+      { tabs: 'nope', activeId: 'a' },
+      { tabs: [{ id: '', name: 'x' }], activeId: 'a' },
+      { tabs: [{ id: 'a' }] },
+      { tabs: [t('a', 'x'), t('a', 'y')] },
+      { activeId: 'a' },
+    ]
+    for (const raw of bad) expect(parse(JSON.stringify(raw))).toBeNull()
+  })
+
+  it('keeps light and dark themes and turns anything else into null', () => {
+    expect(parse(withTheme('light'))?.theme).toBe('light')
+    expect(parse(withTheme('dark'))?.theme).toBe('dark')
+    expect(parse(withTheme(null))?.theme).toBeNull()
+    expect(parse(withTheme('blue'))?.theme).toBeNull()
+    expect(parse(withTheme(1))?.theme).toBeNull()
+    expect(parse(JSON.stringify({ tabs: [t('a', 'x')], activeId: 'a' }))?.theme).toBeNull()
+  })
+
+  it('treats missing or non-object docs as an empty record', () => {
+    expect(parse(JSON.stringify({ tabs: p().tabs, activeId: 'a' }))?.docs).toEqual({})
+    for (const docs of [null, [1, 2], 'x']) expect(parse(withDocs(docs))?.docs).toEqual({})
+  })
+
+  it('falls back to the first tab when activeId is missing or unknown', () => {
+    expect(parse(JSON.stringify({ ...p(), activeId: 'gone' }))?.activeId).toBe('a')
+    expect(parse(JSON.stringify({ tabs: p().tabs }))?.activeId).toBe('a')
+  })
+})
