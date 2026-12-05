@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type { CSSProperties, ReactElement } from 'react'
 
 export type Tool = 'pen' | 'eraser' | 'select'
@@ -11,6 +12,9 @@ export type DockProps = {
   onSize: (s: Size) => void
   onUndo: () => void
   onClear: () => void
+  clearImages: boolean
+  onClearImages: (on: boolean) => void
+  onAddImages: (files: File[]) => void
   onOcr: () => void
   onCopy: () => void
 }
@@ -68,7 +72,21 @@ const SIZES: { id: Size; label: string; dot: string }[] = [
   { id: 'xl', label: '極太', dot: '13px' },
 ]
 
-export function Dock({ tool, size, ocrOn, onTool, onSize, onUndo, onClear, onOcr, onCopy }: DockProps) {
+export function Dock({
+  tool,
+  size,
+  ocrOn,
+  onTool,
+  onSize,
+  onUndo,
+  onClear,
+  clearImages,
+  onClearImages,
+  onAddImages,
+  onOcr,
+  onCopy,
+}: DockProps) {
+  const fileInput = useRef<HTMLInputElement>(null)
   return (
     <div className="dock" role="toolbar" aria-label="描画ツール">
       <div className="dock-group">
@@ -111,9 +129,38 @@ export function Dock({ tool, size, ocrOn, onTool, onSize, onUndo, onClear, onOcr
         <button type="button" className="btn btn-secondary btn-small" title="元に戻す (Ctrl+Z)" onClick={onUndo}>
           元に戻す
         </button>
-        <button type="button" className="btn btn-secondary btn-small" onClick={onClear}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-small"
+          title={clearImages ? 'すべてクリア' : '書き込みをクリア'}
+          onClick={onClear}
+        >
           クリア
         </button>
+        <label className="clear-opt">
+          <input type="checkbox" checked={clearImages} onChange={(e) => onClearImages(e.target.checked)} />
+          画像も消す
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary btn-small"
+          title="画像を追加 (Ctrl+V やドラッグでも追加できます)"
+          onClick={() => fileInput.current?.click()}
+        >
+          画像を追加
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? [])
+            e.target.value = ''
+            if (files.length) onAddImages(files)
+          }}
+        />
       </div>
 
       <span className="dock-sep" />

@@ -23,20 +23,43 @@ import {
   selectTab,
 } from "./lib/tabs";
 import { Theme, parse, serialize } from "./lib/persist";
+import { assetStore } from "./lib/assets";
+import { fitCentered } from "./lib/geometry";
+import { onWhite } from "./lib/png";
 
 const uid = () => crypto.randomUUID();
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 const TL_TOOL: Record<Tool, string> = { pen: "draw", eraser: "eraser", select: "select" };
 
 function makeStore(doc?: unknown): { store: TLStore; ok: boolean } {
-  const store = createTLStore();
+  const store = createTLStore({ assets: assetStore });
   if (doc === undefined) return { store, ok: true };
   try {
     loadSnapshot(store, { document: doc as never });
     return { store, ok: true };
   } catch {
-    return { store: createTLStore(), ok: false };
+    return { store: createTLStore({ assets: assetStore }), ok: false };
   }
+}
+
+/** 画像まわりの決まりをエディタに登録する(貼った画像は表示範囲に収める・消しゴムで消さない) */
+function setupImages(ed: Editor) {
+  const fitted = new Set<string>(); // やり直しで再作成された画像は動かさない
+  ed.sideEffects.registerAfterCreateHandler("shape", (shape, source) => {
+    if (shape.type !== "image" || source !== "user" || fitted.has(shape.id)) return;
+    fitted.add(shape.id);
+    const { w, h } = shape.props as { w: number; h: number };
+    const v = ed.getViewportPageBounds();
+    const r = fitCentered(w, h, { x: v.x, y: v.y, w: v.w, h: v.h });
+    ed.updateShape({ id: shape.id, type: "image", x: r.x, y: r.y, props: { w: r.w, h: r.h } });
+  });
+  ed.sideEffects.registerBeforeChangeHandler("instance_page_state", (_prev, next) => {
+    const ids = next.erasingShapeIds.filter((id) => ed.getShape(id)?.type !== "image");
+    return ids.length === next.erasingShapeIds.length ? next : { ...next, erasingShapeIds: ids };
+  });
+  ed.sideEffects.registerBeforeDeleteHandler("shape", (shape) => {
+    if (shape.type === "image" && ed.isIn("eraser.erasing")) return false; // 消しゴムでは消さない
+  });
 }
 
 const hasShapes = (store: TLStore) => store.allRecords().some((r) => r.typeName === "shape");
@@ -48,6 +71,7 @@ export default function App() {
   const [tool, setTool] = useState<Tool>("pen");
   const [size, setSize] = useState<Size>("m");
   const [ocrOn, setOcrOn] = useState(false); // 起動時は毎回オフ
+  const [clearImages, setClearImages] = useState(false); // 起動時は毎回オフ
   const [mounted, setMounted] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -181,14 +205,37 @@ export default function App() {
   const clear = () => {
     const ed = activeEditor();
     if (!ed) return;
-    const ids = ed.getCurrentPageShapes().filter((s) => s.type !== "image").map((s) => s.id);
+    const ids = ed
+      .getCurrentPageShapes()
+      .filter((s) => clearImages || s.type !== "image")
+      .map((s) => s.id);
     if (!ids.length) return;
     ed.markHistoryStoppingPoint("clear");
     ed.deleteShapes(ids);
-    say("書き込みをクリアしました。Ctrl+Z で戻せます");
+    say(clearImages ? "すべてクリアしました。Ctrl+Z で戻せます" : "書き込みをクリアしました。Ctrl+Z で戻せます");
   };
 
-  const copy = () => say("画像のコピーは次の段階で実装します");
+  const addImages = (files: File[]) => {
+    const ed = activeEditor();
+    if (!ed) return;
+    ed.putExternalContent({ type: "files", files, point: ed.getViewportPageBounds().center });
+  };
+
+  const copy = async () => {
+    const ed = activeEditor();
+    if (!ed) return;
+    const selected = ed.getSelectedShapeIds();
+    const ids = selected.length ? selected : ed.getCurrentPageShapes().map((s) => s.id);
+    if (!ids.length) return say("描画がありません");
+    try {
+      const { blob } = await ed.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 });
+      const png = await onWhite(blob); // 背景の設定は段階3で追加。それまでは白
+      await invoke("copy_png", new Uint8Array(await png.arrayBuffer()));
+      say(selected.length ? "選択範囲をコピーしました" : "画像をコピーしました");
+    } catch (e) {
+      setError(`画像をコピーできませんでした: ${e}`);
+    }
+  };
   const ocr = () => say("文字起こしは次の段階で実装します");
 
   // ショートカット（文字入力中は効かない）
@@ -252,6 +299,7 @@ export default function App() {
                   hideUi
                   onMount={(ed) => {
                     editors.current.set(t.id, ed);
+                    setupImages(ed);
                     ed.setColorMode(resolved);
                     applyTool(ed);
                   }}
@@ -267,6 +315,9 @@ export default function App() {
           onSize={setSize}
           onUndo={undo}
           onClear={clear}
+          clearImages={clearImages}
+          onClearImages={setClearImages}
+          onAddImages={addImages}
           onOcr={ocr}
           onCopy={copy}
         />

@@ -109,6 +109,8 @@ button,input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 .dock .btn{margin-left:4px}
 .dock-group{display:inline-flex;align-items:center;gap:2px}
 .dock-sep{width:1px;height:24px;background:var(--line);margin:0 4px;flex:none}
+.clear-opt{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--text-muted);cursor:pointer;white-space:nowrap;user-select:none}
+.clear-opt input{accent-color:var(--accent-from);margin:0}
 .tool-btn,.width-btn{border:0;background:none;height:36px;min-width:36px;padding:0 10px;border-radius:10px;cursor:pointer;color:var(--text-muted);display:grid;place-items:center;white-space:nowrap;transition:background-color .14s ease,color .14s ease,box-shadow .14s ease}
 .width-btn{padding:0 8px}
 .tool-btn:hover,.width-btn:hover{color:var(--text);background:var(--surface-2)}
