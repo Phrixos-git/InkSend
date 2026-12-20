@@ -8,13 +8,14 @@ import {
   Effort,
   MODEL_TEMPLATES,
   Model,
-  NdlMode,
+  SARASHINA_ID,
   Server,
   Settings as SettingsT,
   chatBody,
   newModel,
 } from "../lib/settings";
 import { SAMPLE_EXPECT, sampleImage } from "../lib/sample";
+import { SarashinaSettings } from "./SarashinaSettings";
 
 type Props = {
   open: boolean;
@@ -116,8 +117,8 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
     set({ pad: { ...settings.pad, [id]: b } });
   };
   const setServers = (servers: Server[], engine = settings.engine) => {
-    const exists = servers.some((s) => s.models.some((m) => m.id === engine));
-    onChange({ ...settings, servers, engine: exists ? engine : "ndl" });
+    const exists = engine === SARASHINA_ID || servers.some((s) => s.models.some((m) => m.id === engine));
+    onChange({ ...settings, servers, engine: exists ? engine : SARASHINA_ID });
   };
   const updateModel = (serverId: string, modelId: string, patch: Partial<Model>) =>
     setServers(
@@ -254,22 +255,7 @@ export function Settings({ open, settings, onChange, onClose }: Props) {
             </div>
           </section>
 
-          <section>
-            <h3>NDLOCR-Lite の起動のしかた</h3>
-            <p className="desc">常駐にすると 2 回目から速くなります。文字起こしをオフにしたときと、アプリを閉じたときに止まります。</p>
-            <div className="opt">
-              <div className="l">起動</div>
-              <Seg<NdlMode>
-                name="ndlMode"
-                value={settings.ndlMode}
-                options={[
-                  ["oneshot", "文字起こしのたびに起動"],
-                  ["resident", "常駐"],
-                ]}
-                onChange={(v) => set({ ndlMode: v })}
-              />
-            </div>
-          </section>
+          <SarashinaSettings open={open} />
 
           <section>
             <h3>ペンとタブレット</h3>

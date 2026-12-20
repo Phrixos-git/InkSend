@@ -26,7 +26,6 @@ const model = (over: Partial<Model> = {}): Model => ({
 const valid = (): Settings => ({
   copyBg: 'transparent',
   ocrBg: 'transparent',
-  ndlMode: 'resident',
   engine: 'm1',
   servers: [{ id: 's1', name: 'PC', url: 'http://127.0.0.1:8080', models: [model()] }],
   pad: { ...defaultPad(), ek1: { act: 'redo', mode: 'tap' } },
@@ -34,12 +33,11 @@ const valid = (): Settings => ({
 })
 
 describe('defaults', () => {
-  it('starts white, oneshot, NDLOCR and no servers', () => {
+  it('starts white, Sarashina and no servers', () => {
     expect(defaultSettings()).toEqual({
       copyBg: 'white',
       ocrBg: 'white',
-      ndlMode: 'oneshot',
-      engine: 'ndl',
+      engine: 'sarashina',
       servers: [],
       pad: defaultPad(),
       fitTablet: true,
@@ -79,10 +77,10 @@ describe('normalizeSettings', () => {
   })
 
   it('replaces unknown enum values', () => {
-    const s = normalizeSettings({ copyBg: 'red', ocrBg: 1, ndlMode: 'always' })
+    const s = normalizeSettings({ copyBg: 'red', ocrBg: 1, ndlMode: 'resident' })
     expect(s.copyBg).toBe('white')
     expect(s.ocrBg).toBe('white')
-    expect(s.ndlMode).toBe('oneshot')
+    expect(s).not.toHaveProperty('ndlMode')
   })
 
   it('treats non-array servers and models as empty', () => {
@@ -135,8 +133,14 @@ describe('normalizeSettings', () => {
 
   it('keeps an engine that exists and resets one that does not', () => {
     expect(normalizeSettings(valid()).engine).toBe('m1')
-    expect(normalizeSettings({ ...valid(), engine: 'gone' }).engine).toBe('ndl')
-    expect(normalizeSettings({ engine: 'ndl' }).engine).toBe('ndl')
+    expect(normalizeSettings({ ...valid(), engine: 'gone' }).engine).toBe('sarashina')
+    expect(normalizeSettings({ engine: 'ndl' }).engine).toBe('sarashina')
+  })
+
+  it('keeps the Sarashina selection without a generic server and reserves its id', () => {
+    expect(normalizeSettings({ engine: 'sarashina' }).engine).toBe('sarashina')
+    const settings = normalizeSettings({ servers: [{ id: 's', models: [model({ id: 'sarashina' })] }] })
+    expect(settings.servers[0].models).toEqual([])
   })
 })
 

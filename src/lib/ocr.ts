@@ -5,14 +5,15 @@
  * the engine's display name and `at` the ISO time it was produced.
  */
 
-import { findModel, type Settings } from './settings'
+import { SARASHINA_ID, findModel, type Settings } from './settings'
+
+export { SARASHINA_ID }
 
 export type OcrResult = { text: string; engine: string; at: string }
 
 export type EngineOption = { id: string; label: string }
 
-export const NDL_ID = 'ndl'
-export const NDL_LABEL = 'NDLOCR-Lite'
+export const SARASHINA_LABEL = 'Sarashina Vision'
 
 export const NO_TEXT = '文字を読み取れませんでした'
 
@@ -22,12 +23,11 @@ export const CANCELLED = '中止しました'
 /** Engine name of a result typed in by hand. */
 export const MANUAL = '手入力'
 
-export type Stage = 'prepare' | 'send' | 'ndl'
+export type Stage = 'prepare' | 'send'
 
 export const STAGE_LABEL: Record<Stage, string> = {
   prepare: '画像を準備中',
   send: 'サーバーに送信中',
-  ndl: 'NDLOCR-Lite で読み取り中',
 }
 
 export const isCancelled = (error: unknown): boolean => error === CANCELLED
@@ -54,9 +54,11 @@ export function editResult(prev: OcrResult | undefined, text: string, now: strin
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** Engine choices: NDLOCR-Lite first, then every model of every server. */
+/** Engine choices: built-in engines first, then the configured server models. */
 export function engineOptions(s: Settings): EngineOption[] {
-  const options: EngineOption[] = [{ id: NDL_ID, label: NDL_LABEL }]
+  const options: EngineOption[] = [
+    { id: SARASHINA_ID, label: SARASHINA_LABEL },
+  ]
   for (const server of s.servers) {
     for (const model of server.models) {
       options.push({ id: model.id, label: `${model.label}（${server.name}）` })
@@ -65,11 +67,11 @@ export function engineOptions(s: Settings): EngineOption[] {
   return options
 }
 
-/** Display name of an engine id; anything unknown is treated as NDLOCR-Lite. */
+/** Display name of an engine id; anything unknown is treated as Sarashina Vision. */
 export function engineLabel(s: Settings, id: string): string {
-  if (id === NDL_ID) return NDL_LABEL
+  if (id === SARASHINA_ID) return SARASHINA_LABEL
   const found = findModel(s, id)
-  return found === null ? NDL_LABEL : found.model.label
+  return found === null ? SARASHINA_LABEL : found.model.label
 }
 
 /** Take the text out of a model reply; a blank reply counts as no text found. */

@@ -3,6 +3,7 @@ mod clipboard;
 mod llm;
 mod ocr;
 mod pad;
+mod sarashina;
 mod secrets;
 mod storage;
 mod tablet;
@@ -10,7 +11,7 @@ mod tablet;
 use ocr::Ocr;
 use pad::Pad;
 use tablet::Tablet;
-use secrets::Secrets;
+use secrets::{SarashinaKey, Secrets};
 use std::path::PathBuf;
 use tauri::Manager;
 
@@ -85,6 +86,50 @@ fn has_api_key(secrets: tauri::State<'_, Secrets>, server_id: String) -> bool {
     secrets.has(&server_id)
 }
 
+#[tauri::command]
+fn set_sarashina_key(
+    keyring: tauri::State<'_, SarashinaKey>,
+    key: String,
+) -> Result<&'static str, String> {
+    keyring.set(&key)
+}
+
+#[tauri::command]
+fn sarashina_key_status(keyring: tauri::State<'_, SarashinaKey>) -> &'static str {
+    keyring.status()
+}
+
+#[tauri::command]
+fn delete_sarashina_key(keyring: tauri::State<'_, SarashinaKey>) -> Result<(), String> {
+    keyring.delete()
+}
+
+#[tauri::command]
+async fn test_sarashina(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("画像のデータがありません".into());
+    };
+    sarashina::recognize(app.state::<SarashinaKey>().get(), bytes).await
+}
+
+#[tauri::command]
+async fn ocr_sarashina(
+    app: tauri::AppHandle,
+    request: tauri::ipc::Request<'_>,
+) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("画像のデータがありません".into());
+    };
+    let png = bytes.clone();
+    let handle = app.clone();
+    app.state::<Ocr>()
+        .run(async move { sarashina::recognize(handle.state::<SarashinaKey>().get(), &png).await })
+        .await
+}
+
 /// Send `body` to the server's chat completions endpoint with its stored key.
 #[tauri::command]
 async fn llm_chat(
@@ -110,33 +155,9 @@ async fn ocr_llm(
     ocr.run(async move { llm::chat(&url, key, body).await }).await
 }
 
-/// Read the PNG in the raw body with NDLOCR-Lite as the cancellable OCR job.
-/// The `x-resident: 1` header keeps the worker running between jobs.
-#[tauri::command]
-async fn ocr_ndl(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("画像のデータがありません".to_string());
-    };
-    let png = bytes.clone();
-    let resident = request.headers().get("x-resident").is_some_and(|value| value == "1");
-    let paths = ocr::NdlPaths {
-        project: app.path().resource_dir().map_err(|e| e.to_string())?.join("ndl"),
-        data: data_dir(&app)?,
-    };
-    let handle = app.clone();
-    app.state::<Ocr>()
-        .run(async move { ocr::read_ndl(&handle.state::<Ocr>(), &paths, &png, resident).await })
-        .await
-}
-
 #[tauri::command]
 fn cancel_ocr(ocr: tauri::State<'_, Ocr>) {
     ocr.cancel();
-}
-
-#[tauri::command]
-fn stop_ndl(ocr: tauri::State<'_, Ocr>) {
-    ocr.stop_ndl();
 }
 
 #[tauri::command]
@@ -160,6 +181,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(Secrets::default())
+        .manage(SarashinaKey::default())
         .manage(Ocr::default())
         .manage(Pad::default())
         .manage(Tablet::default())
@@ -178,11 +200,14 @@ pub fn run() {
             set_api_key,
             delete_api_key,
             has_api_key,
+            set_sarashina_key,
+            sarashina_key_status,
+            delete_sarashina_key,
+            test_sarashina,
+            ocr_sarashina,
             llm_chat,
             ocr_llm,
-            ocr_ndl,
             cancel_ocr,
-            stop_ndl,
             copy_text,
             pad_status,
             fit_tablet
@@ -191,9 +216,7 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
-                let ocr = app.state::<Ocr>();
-                ocr.cancel();
-                ocr.stop_ndl();
+                app.state::<Ocr>().cancel();
                 let tablet = app.state::<Tablet>();
                 tablet.set_on(false);
                 tablet.reset();

@@ -1,8 +1,9 @@
-/** 接続テスト用の見本画像。白地に「InkSend 123」と書いた PNG の data URL を返す */
+import { encodePng } from './png'
+
 export const SAMPLE_TEXT = 'InkSend 123'
 export const SAMPLE_EXPECT = '123'
 
-export function sampleImage(): string {
+function sampleCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas')
   c.width = 480
   c.height = 160
@@ -14,5 +15,8 @@ export function sampleImage(): string {
   g.font = '600 64px sans-serif'
   g.textBaseline = 'middle'
   g.fillText(SAMPLE_TEXT, 32, c.height / 2)
-  return c.toDataURL('image/png')
+  return c
 }
+
+export const sampleImage = (): string => sampleCanvas().toDataURL('image/png')
+export const samplePng = (): Promise<Blob> => encodePng(sampleCanvas())

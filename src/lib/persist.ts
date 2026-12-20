@@ -2,8 +2,8 @@
  * Saved-state format helpers.
  *
  * `serialize` / `parse` convert between the `state.json` shape and plain
- * objects. They never mutate their input; values inside `docs` are opaque
- * tldraw documents and are passed through untouched.
+ * objects. They never mutate their input; values inside `docs` are passed
+ * through untouched and checked later by `parseDoc` (lib/board).
  */
 
 import { normalizeOcr, type OcrResult } from './ocr'

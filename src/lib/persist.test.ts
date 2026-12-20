@@ -5,7 +5,7 @@ import { defaultSettings } from './settings'
 import type { Tab } from './tabs'
 
 const t = (id: string, name: string): Tab => ({ id, name })
-const ocr = (text: string) => ({ text, engine: 'NDLOCR-Lite', at: '2024-01-02T03:04:05.000Z' })
+const ocr = (text: string) => ({ text, engine: 'Sarashina Vision', at: '2024-01-02T03:04:05.000Z' })
 
 const p = (overrides: Partial<Persisted> = {}): Persisted => ({
   tabs: [t('a', 'タブ 1'), t('b', 'タブ 2')],

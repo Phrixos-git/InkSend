@@ -114,16 +114,16 @@ export function padStep(
 }
 
 /**
- * ペン（とマウス）のポインターイベントの見方。tldraw には主ボタン（ペン先）の操作だけを渡す。
+ * ペン（とマウス）のポインターイベントの見方。キャンバスには主ボタン（ペン先）の操作だけを渡す。
  * `side` は主ボタン以外の押下で始まった操作の途中か、`tip` はその途中でペン先が付いているか
  */
 export type PenState = { side: boolean; tip: boolean }
 export type PenEvent = { type: 'down' | 'move' | 'up' | 'cancel'; button: number; buttons: number }
 export type PenResult = {
   state: PenState
-  /** tldraw に渡さない */
+  /** キャンバスに渡さない */
   block: boolean
-  /** tldraw へ作って送るペン先の押下・解放 */
+  /** キャンバスへ作って送るペン先の押下・解放 */
   synth: 'down' | 'up' | null
 }
 

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 const SERVICE: &str = "local.inksend.app";
+const SARASHINA_SERVICE: &str = "local.inksend.app.sarashina";
 
 #[derive(Default)]
 pub struct Secrets {
@@ -52,6 +53,60 @@ impl Secrets {
 
     pub fn has(&self, server_id: &str) -> bool {
         self.get(server_id).is_some_and(|key| !key.is_empty())
+    }
+}
+
+/// A separate OS credential and memory slot that generic server commands cannot read.
+#[derive(Default)]
+pub struct SarashinaKey(Mutex<Option<String>>);
+
+impl SarashinaKey {
+    fn entry() -> keyring::v1::Result<keyring::v1::Entry> {
+        keyring::v1::Entry::new(SARASHINA_SERVICE, "api-key")
+    }
+
+    fn memory(&self) -> std::sync::MutexGuard<'_, Option<String>> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn set(&self, key: &str) -> Result<&'static str, String> {
+        let key = key.trim();
+        if key.is_empty() || !key.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err("API キーの形式を確認してください".into());
+        }
+        let mut memory = self.memory();
+        if Self::entry().and_then(|entry| entry.set_password(key)).is_ok() {
+            *memory = None;
+            return Ok("keyring");
+        }
+        *memory = Some(key.to_owned());
+        Ok("memory")
+    }
+
+    pub fn get(&self) -> Option<String> {
+        self.memory().clone().or_else(|| Self::entry().and_then(|entry| entry.get_password()).ok())
+    }
+
+    pub fn status(&self) -> &'static str {
+        if self.memory().is_some() {
+            "memory"
+        } else if Self::entry().and_then(|entry| entry.get_password()).is_ok() {
+            "keyring"
+        } else {
+            "none"
+        }
+    }
+
+    pub fn delete(&self) -> Result<(), String> {
+        use keyring::v1::Error;
+        let mut memory = self.memory();
+        match Self::entry().and_then(|entry| entry.delete_credential()) {
+            Ok(()) | Err(Error::NoEntry | Error::NoDefaultStore) => {
+                *memory = None;
+                Ok(())
+            }
+            Err(_) => Err("API キーを削除できませんでした。OS の資格情報ストアを確認してください".into()),
+        }
     }
 }
 

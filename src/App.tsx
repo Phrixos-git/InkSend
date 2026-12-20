@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import {
-  DefaultSizeStyle,
-  Editor,
-  TLStore,
-  Tldraw,
-  createTLStore,
-  getSnapshot,
-  loadSnapshot,
-} from "tldraw";
-import "tldraw/tldraw.css";
 import "./App.css";
+import { Board } from "./components/Board";
+import {
+  Doc,
+  History,
+  Rect,
+  clearDoc,
+  clearsImages,
+  contentBounds,
+  emptyDoc,
+  emptyHistory,
+  hasContent,
+  parseDoc,
+  pushHistory,
+  redo as redoDoc,
+  undo as undoDoc,
+} from "./lib/board";
+import { exportPng } from "./lib/render";
 import { TopBar } from "./components/TopBar";
 import { Dock, Size, Tool } from "./components/Dock";
 import {
@@ -24,12 +31,12 @@ import {
   selectTab,
 } from "./lib/tabs";
 import { Theme, parse, serialize } from "./lib/persist";
-import { assetStore } from "./lib/assets";
+import { loadImage, saveAsset } from "./lib/assets";
 import { fitCentered } from "./lib/geometry";
 import { onWhite, toDataUrl } from "./lib/png";
+import { prepareSarashinaPng } from "./lib/sarashina";
 import { Settings as SettingsT, chatBody, defaultSettings, findModel } from "./lib/settings";
 import {
-  NDL_ID,
   OcrResult,
   STAGE_LABEL,
   Stage,
@@ -54,7 +61,6 @@ type After =
 
 const uid = () => crypto.randomUUID();
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
-const TL_TOOL: Record<Tool, string> = { pen: "draw", eraser: "eraser", select: "select" };
 const PEN_TYPE: Record<string, PenEvent["type"]> = {
   pointerdown: "down",
   pointermove: "move",
@@ -62,38 +68,9 @@ const PEN_TYPE: Record<string, PenEvent["type"]> = {
   pointercancel: "cancel",
 };
 
-function makeStore(doc?: unknown): { store: TLStore; ok: boolean } {
-  const store = createTLStore({ assets: assetStore });
-  if (doc === undefined) return { store, ok: true };
-  try {
-    loadSnapshot(store, { document: doc as never });
-    return { store, ok: true };
-  } catch {
-    return { store: createTLStore({ assets: assetStore }), ok: false };
-  }
-}
-
-/** 画像まわりの決まりをエディタに登録する(貼った画像は表示範囲に収める・消しゴムで消さない) */
-function setupImages(ed: Editor) {
-  const fitted = new Set<string>(); // やり直しで再作成された画像は動かさない
-  ed.sideEffects.registerAfterCreateHandler("shape", (shape, source) => {
-    if (shape.type !== "image" || source !== "user" || fitted.has(shape.id)) return;
-    fitted.add(shape.id);
-    const { w, h } = shape.props as { w: number; h: number };
-    const v = ed.getViewportPageBounds();
-    const r = fitCentered(w, h, { x: v.x, y: v.y, w: v.w, h: v.h });
-    ed.updateShape({ id: shape.id, type: "image", x: r.x, y: r.y, props: { w: r.w, h: r.h } });
-  });
-  ed.sideEffects.registerBeforeChangeHandler("instance_page_state", (_prev, next) => {
-    const ids = next.erasingShapeIds.filter((id) => ed.getShape(id)?.type !== "image");
-    return ids.length === next.erasingShapeIds.length ? next : { ...next, erasingShapeIds: ids };
-  });
-  ed.sideEffects.registerBeforeDeleteHandler("shape", (shape) => {
-    if (shape.type === "image" && ed.isInAny("eraser.pointing", "eraser.erasing")) return false; // 消しゴムでは消さない
-  });
-}
-
-const hasShapes = (store: TLStore) => store.allRecords().some((r) => r.typeName === "shape");
+const EMPTY = emptyDoc();
+const editing = (el: EventTarget | null) =>
+  !!(el as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true'], .sheet");
 
 export default function App() {
   const [tabs, setTabs] = useState<TabsState | null>(null);
@@ -113,10 +90,14 @@ export default function App() {
   const [after, setAfter] = useState<After | null>(null);
   const jobNo = useRef(0);
 
-  const stores = useRef(new Map<string, TLStore>());
-  const editors = useRef(new Map<string, Editor>());
+  // タブごとのドキュメント・履歴・選択範囲（履歴と選択範囲は保存しない）
+  const [docs, setDocs] = useState<Record<string, Doc>>({});
+  const docsRef = useRef(docs);
+  docsRef.current = docs;
+  const hist = useRef(new Map<string, History>());
+  const [sel, setSel] = useState<Record<string, Rect | null>>({});
+  const stage = useRef<HTMLDivElement>(null);
   const started = useRef(false);
-  const [rev, setRev] = useState(0); // 描画の変更で自動保存を起こす
 
   const resolved: "light" | "dark" = theme ?? (osDark ? "dark" : "light");
 
@@ -125,17 +106,25 @@ export default function App() {
     window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2200);
   }, []);
 
-  const storeFor = useCallback((id: string, doc?: unknown) => {
-    let s = stores.current.get(id);
-    if (!s) {
-      const made = makeStore(doc);
-      s = made.store;
-      if (!made.ok) setError("一部のタブを復元できませんでした。空のタブとして開きます。");
-      s.listen(() => setRev((r) => r + 1), { scope: "document", source: "user" });
-      stores.current.set(id, s);
-    }
-    return s;
-  }, []);
+  const setDoc = (id: string, doc: Doc) => {
+    docsRef.current = { ...docsRef.current, [id]: doc };
+    setDocs(docsRef.current);
+  };
+
+  /** 変更前のドキュメントを履歴に積んでから置き換える */
+  const commit = (id: string, next: Doc) => {
+    const before = docsRef.current[id] ?? EMPTY;
+    hist.current.set(id, pushHistory(hist.current.get(id) ?? emptyHistory(), before));
+    setDoc(id, next);
+  };
+
+  const forget = (id: string) => {
+    hist.current.delete(id);
+    const { [id]: _, ...rest } = docsRef.current;
+    docsRef.current = rest;
+    setDocs(rest);
+    setSel(({ [id]: _s, ...r }) => r);
+  };
 
   // 起動時の復元
   useEffect(() => {
@@ -154,14 +143,24 @@ export default function App() {
         setError("保存データが壊れていたため、空のタブで始めます。壊れたデータは state.broken.json に残しています。");
       }
       const st = p ? { tabs: p.tabs, activeId: p.activeId } : createInitial(uid());
-      for (const t of st.tabs) storeFor(t.id, p?.docs[t.id]);
+      const restored: Record<string, Doc> = {};
+      let lost = false;
+      for (const t of st.tabs) {
+        const saved = p?.docs[t.id];
+        const d = saved === undefined ? EMPTY : parseDoc(saved);
+        if (!d) lost = true;
+        restored[t.id] = d ?? EMPTY;
+      }
+      if (lost) setError("一部のタブを復元できませんでした。空のタブとして開きます。");
+      docsRef.current = restored;
+      setDocs(restored);
       setTheme(p?.theme ?? null);
       setSettings(p?.settings ?? defaultSettings());
       setOcr(p?.ocr ?? {});
       setMounted(new Set([st.activeId]));
       setTabs(st);
     })();
-  }, [storeFor]);
+  }, []);
 
   // OS のテーマ変更に追従
   useEffect(() => {
@@ -173,8 +172,7 @@ export default function App() {
   useEffect(() => {
     if (theme) document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
-    editors.current.forEach((ed) => ed.setColorMode(resolved));
-  }, [theme, resolved]);
+  }, [theme]);
 
   // タブレットの範囲をウィンドウに合わせる（Hyprland のときだけ Rust 側が働く）
   const loaded = tabs !== null;
@@ -187,17 +185,14 @@ export default function App() {
   useEffect(() => {
     if (!tabs) return;
     const h = window.setTimeout(() => {
-      const docs: Record<string, unknown> = {};
-      for (const t of tabs.tabs) {
-        const s = stores.current.get(t.id);
-        if (s) docs[t.id] = getSnapshot(s).document;
-      }
-      invoke("save_state", { json: serialize({ ...tabs, theme, settings, docs, ocr }) }).catch((e) =>
+      const saved: Record<string, Doc> = {};
+      for (const t of tabs.tabs) saved[t.id] = docs[t.id] ?? EMPTY;
+      invoke("save_state", { json: serialize({ ...tabs, theme, settings, docs: saved, ocr }) }).catch((e) =>
         setError(`自動保存に失敗しました。前回の保存内容は残っています: ${e}`),
       );
     }, 500);
     return () => window.clearTimeout(h);
-  }, [tabs, theme, settings, ocr, rev]);
+  }, [tabs, theme, settings, ocr, docs]);
 
   // 完了は 4 秒、中止は 2.5 秒で消す。失敗は押すまで残す
   useEffect(() => {
@@ -206,22 +201,6 @@ export default function App() {
     return () => window.clearTimeout(h);
   }, [after]);
 
-  const activeEditor = () => (tabs ? editors.current.get(tabs.activeId) : undefined);
-
-  const applyTool = useCallback(
-    (ed: Editor) => {
-      ed.setCurrentTool(TL_TOOL[tool]);
-      ed.setStyleForNextShapes(DefaultSizeStyle, size);
-    },
-    [tool, size],
-  );
-
-  useEffect(() => {
-    if (!tabs) return;
-    const ed = editors.current.get(tabs.activeId);
-    if (ed) applyTool(ed);
-  }, [tabs?.activeId, applyTool]);
-
   const onSelect = (id: string) => {
     setTabs((s) => (s ? selectTab(s, id) : s));
     setMounted((m) => (m.has(id) ? m : new Set(m).add(id)));
@@ -229,23 +208,22 @@ export default function App() {
 
   const onAdd = () => {
     const id = uid();
-    storeFor(id);
+    setDoc(id, EMPTY);
     setTabs((s) => (s ? addTab(s, id) : s));
     setMounted((m) => new Set(m).add(id));
   };
 
   const onClose = (id: string) => {
     if (!tabs) return;
-    const s = stores.current.get(id);
+    const drawn = (docsRef.current[id]?.items.length ?? 0) > 0;
     const name = tabs.tabs.find((t) => t.id === id)?.name ?? "";
-    if (s && hasShapes(s) && !confirm(`「${name}」を閉じますか？ 描いた内容は消えます。`)) return;
+    if (drawn && !confirm(`「${name}」を閉じますか？ 描いた内容は消えます。`)) return;
     if (job?.tabId === id) stopJob(false);
     setOcr(({ [id]: _, ...rest }) => rest);
     const newId = uid();
     const next = closeTab(tabs, id, newId);
-    stores.current.delete(id);
-    editors.current.delete(id);
-    if (next.tabs.some((t) => t.id === newId)) storeFor(newId);
+    forget(id);
+    if (next.tabs.some((t) => t.id === newId)) setDoc(newId, EMPTY);
     setTabs(next);
     setMounted((m) => {
       const n = new Set(m);
@@ -255,40 +233,63 @@ export default function App() {
     });
   };
 
-  const undo = () => activeEditor()?.undo();
+  const step = (dir: "undo" | "redo") => {
+    if (!tabs) return;
+    const id = tabs.activeId;
+    const h = hist.current.get(id) ?? emptyHistory();
+    const cur = docsRef.current[id] ?? EMPTY;
+    const r = dir === "undo" ? undoDoc(h, cur) : redoDoc(h, cur);
+    if (!r) return;
+    hist.current.set(id, r.history);
+    setDoc(id, r.doc);
+  };
+  const undo = () => step("undo");
 
   const clear = () => {
-    const ed = activeEditor();
-    if (!ed) return;
-    const ids = ed
-      .getCurrentPageShapes()
-      .filter((s) => clearImages || s.type !== "image")
-      .map((s) => s.id);
-    if (!ids.length) return;
-    ed.markHistoryStoppingPoint("clear");
-    ed.deleteShapes(ids);
-    say(clearImages ? "すべてクリアしました。Ctrl+Z で戻せます" : "書き込みをクリアしました。Ctrl+Z で戻せます");
+    if (!tabs) return;
+    const doc = docsRef.current[tabs.activeId] ?? EMPTY;
+    const all = clearsImages(doc, clearImages);
+    const next = clearDoc(doc, all);
+    if (!next) return;
+    commit(tabs.activeId, next);
+    say(all ? "すべてクリアしました。Ctrl+Z で戻せます" : "書き込みをクリアしました。Ctrl+Z で戻せます");
   };
 
-  const addImages = (files: File[]) => {
-    const ed = activeEditor();
-    if (!ed) return;
-    ed.putExternalContent({ type: "files", files, point: ed.getViewportPageBounds().center });
+  /** 画像を保存し、表示範囲の 80% に収めて中央に置く。複数でも 1 回の変更にする */
+  const addImages = async (files: File[]) => {
+    const id = tabs?.activeId;
+    const box = stage.current?.getBoundingClientRect();
+    if (!id || !box || !files.length) return;
+    try {
+      const added = [];
+      for (const f of files) {
+        const name = await saveAsset(f);
+        const img = await loadImage(name);
+        const r = fitCentered(img.naturalWidth, img.naturalHeight, { x: 0, y: 0, w: box.width, h: box.height });
+        added.push({ kind: "image" as const, id: uid(), name, ...r });
+      }
+      commit(id, { items: [...(docsRef.current[id] ?? EMPTY).items, ...added] });
+    } catch (e) {
+      setError(`画像を追加できませんでした: ${e}`);
+    }
   };
 
-  /** コピーと文字起こしの対象: 選択中の図形、なければ全図形 */
-  const targetIds = (ed: Editor) => {
-    const selected = ed.getSelectedShapeIds();
-    return { selected: selected.length > 0, ids: selected.length ? selected : ed.getCurrentPageShapes().map((s) => s.id) };
+  /** コピーと文字起こしの対象: 選択範囲、なければ全体（余白つき）。何もなければ null */
+  const target = (tabId: string) => {
+    const doc = docsRef.current[tabId] ?? EMPTY;
+    const picked = tool === "select" ? sel[tabId] ?? null : null;
+    const rect = picked ?? contentBounds(doc, 32);
+    if (!rect || !hasContent(doc, rect)) return null;
+    return { doc, rect, selected: picked !== null };
   };
 
   const copy = async () => {
-    const ed = activeEditor();
-    if (!ed) return;
-    const { selected, ids } = targetIds(ed);
-    if (!ids.length) return say("描画がありません");
+    if (!tabs) return;
+    const t = target(tabs.activeId);
+    if (!t) return say("描画がありません");
+    const selected = t.selected;
     try {
-      const { blob } = await ed.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 });
+      const blob = await exportPng(t.doc, t.rect);
       const clear = settings.copyBg === "transparent";
       const png = clear ? blob : await onWhite(blob);
       await invoke("copy_png", new Uint8Array(await png.arrayBuffer()));
@@ -312,32 +313,35 @@ export default function App() {
   };
 
   const runOcr = async (tabId = tabs?.activeId) => {
-    const ed = tabId ? editors.current.get(tabId) : undefined;
-    if (!ocrOn || job || !tabs || !tabId || !ed) return;
-    const { ids } = targetIds(ed);
-    if (!ids.length) return say("描画がありません");
+    if (!ocrOn || job || !tabs || !tabId) return;
+    const t = target(tabId);
+    if (!t) return say("描画がありません");
     const n = ++jobNo.current;
     const tabName = tabs.tabs.find((t) => t.id === tabId)?.name ?? "";
     const engine = engineLabel(settings, settings.engine);
-    const found = settings.engine === NDL_ID ? null : findModel(settings, settings.engine);
+    const found = findModel(settings, settings.engine);
+    const sarashina = found === null; // 既定 Sarashina。知らない id も Sarashina で読む
     const stage = (s: Stage) => setJob((j) => (j?.n === n ? { ...j, stage: s } : j));
     const started = performance.now();
     setAfter(null);
     setJob({ n, tabId, tabName, engine, stage: "prepare" });
     try {
-      const { blob } = await ed.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 });
-      const png = settings.ocrBg === "transparent" ? blob : await onWhite(blob);
+      const blob = await exportPng(t.doc, t.rect);
       if (jobNo.current !== n) return;
+      const png = sarashina
+        ? await prepareSarashinaPng(blob, settings.ocrBg)
+        : settings.ocrBg === "transparent" ? blob : await onWhite(blob);
       let reply: string;
       if (found) {
-        stage("send");
         const body = JSON.stringify(chatBody(found.model, await toDataUrl(png)));
+        if (jobNo.current !== n) return;
+        stage("send");
         reply = await invoke<string>("ocr_llm", { serverId: found.server.id, url: found.server.url, body });
       } else {
-        stage("ndl");
-        reply = await invoke<string>("ocr_ndl", new Uint8Array(await png.arrayBuffer()), {
-          headers: { "x-resident": settings.ndlMode === "resident" ? "1" : "0" },
-        });
+        const bytes = new Uint8Array(await png.arrayBuffer());
+        if (jobNo.current !== n) return;
+        stage("send");
+        reply = await invoke<string>("ocr_sarashina", bytes);
       }
       if (jobNo.current !== n) return;
       const r = readReply(reply);
@@ -361,7 +365,6 @@ export default function App() {
         say("文字起こしをオフにしたので、処理を中止しました");
       }
       setAfter(null);
-      invoke("stop_ndl").catch(() => {});
     }
     setOcrOn(on);
   };
@@ -371,7 +374,6 @@ export default function App() {
       stopJob(false);
       say("モデルを変えたので、実行中の文字起こしを中止しました");
     }
-    if (id !== NDL_ID) invoke("stop_ndl").catch(() => {});
     setSettings((s) => ({ ...s, engine: id }));
   };
 
@@ -402,7 +404,7 @@ export default function App() {
     if (!fx) return;
     if (fx.kind === "tool") return setTool(fx.tool);
     if (fx.act === "undo") undo();
-    else if (fx.act === "redo") activeEditor()?.redo();
+    else if (fx.act === "redo") step("redo");
     else if (fx.act === "clear") clear();
     else if (fx.act === "copy") void copy();
     else if (fx.act === "ocr") {
@@ -411,8 +413,21 @@ export default function App() {
     } else if (fx.act === "width") setSize(nextSize(size));
   };
 
-  const keys = useRef({ undo, copy, ocr: () => {}, pad: onPad });
-  keys.current = { undo, copy, ocr: () => void runOcr(), pad: onPad };
+  const keys = useRef({ undo, copy, ocr: () => {}, pad: onPad, images: addImages });
+  keys.current = { undo, copy, ocr: () => void runOcr(), pad: onPad, images: addImages };
+
+  // 画像の貼り付け（入力欄と設定シートの中は除く）
+  useEffect(() => {
+    const on = (e: ClipboardEvent) => {
+      if (editing(e.target)) return;
+      const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith("image/"));
+      if (!files.length) return;
+      e.preventDefault();
+      void keys.current.images(files);
+    };
+    window.addEventListener("paste", on);
+    return () => window.removeEventListener("paste", on);
+  }, []);
 
   useEffect(() => {
     const un = listen<{ button: PadButton; down: boolean }>("pad", (e) =>
@@ -421,7 +436,7 @@ export default function App() {
     return () => void un.then((f) => f());
   }, []);
 
-  // tldraw にはペン先（主ボタン）の操作だけを渡す。サイドスイッチ自体は Rust が evdev で読む
+  // キャンバスにはペン先（主ボタン）の操作だけを渡す。サイドスイッチ自体は Rust が evdev で読む
   useEffect(() => {
     let st: PenState = { side: false, tip: false };
     let synthetic = false;
@@ -475,8 +490,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (el?.closest("input, textarea, select, [contenteditable='true'], .sheet")) return;
+      if (editing(e.target)) return;
       const k = e.key.toLowerCase();
       const mod = e.ctrlKey || e.metaKey;
       let handled = true;
@@ -521,7 +535,7 @@ export default function App() {
         onClose={() => setSheetOpen(false)}
       />
       <main className="work">
-        <div className="stage">
+        <div className="stage" ref={stage}>
           {tabs.tabs
             .filter((t) => mounted.has(t.id))
             .map((t) => {
@@ -533,15 +547,15 @@ export default function App() {
                   style={active ? undefined : { visibility: "hidden", pointerEvents: "none" }}
                   aria-hidden={!active}
                 >
-                  <Tldraw
-                    store={storeFor(t.id)}
-                    hideUi
-                    onMount={(ed) => {
-                      editors.current.set(t.id, ed);
-                      setupImages(ed);
-                      ed.setColorMode(resolved);
-                      applyTool(ed);
-                    }}
+                  <Board
+                    doc={docs[t.id] ?? EMPTY}
+                    selection={sel[t.id] ?? null}
+                    tool={tool}
+                    size={size}
+                    dark={resolved === "dark"}
+                    onCommit={(d) => commit(t.id, d)}
+                    onSelection={(r) => setSel((s) => ({ ...s, [t.id]: r }))}
+                    onFiles={(files) => void addImages(files)}
                   />
                 </div>
               );

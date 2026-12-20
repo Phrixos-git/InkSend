@@ -4,7 +4,7 @@
 
 ## 構成
 
-- Tauri v2(Rust)+ React 19 + TypeScript + Vite + tldraw 5
+- Tauri v2(Rust)+ React 19 + TypeScript + Vite。描画は Canvas 2D の自前実装(描画ライブラリは使わない)
 - パッケージ管理は pnpm。フロントのテストは Vitest、Rust のテストは `cargo test`
 - 見た目はデモ(`docs/design-demo.html`)に合わせる。色は温かい無彩色のトークンとアクセント 1 色(琥珀)、書体は IBM Plex Sans JP
 - `src-tauri/src/main.rs` は起動の最初に、`WEBKIT_DISABLE_DMABUF_RENDERER` が未設定なら `1` にする。WebKitGTK の DMA-BUF 描画では、クリアした線の一部が画面に残るため(実機の AMD GPU と Hyprland で確認)
@@ -12,43 +12,62 @@
 ## 画面
 
 - 上部バー: ロゴ、タブ列、文字起こしスイッチ、テーマ切り替え、設定
-- キャンバス: tldraw の標準 UI は隠し(`hideUi`)、自前のドックで操作する
+- キャンバス: 自前のドックで操作する。画面の移動と拡大縮小はない
 - 下部のドック: ペン / 消しゴム / 選択、線の太さ S・M・L・XL、元に戻す、クリアと「画像も消す」、画像を追加、文字起こし、画像をコピー
 
 ## タブとキャンバス
 
-- タブごとに `createTLStore` で独立したストアを作る
-- `<Tldraw>` はタブを初めて開いたときにマウントし、他のタブに移っても隠すだけで外さない。これでタブごとの元に戻す履歴がアプリを閉じるまで残る
+- タブごとにドキュメント、元に戻す履歴、選択範囲をフロントのメモリに持つ。履歴と選択範囲は保存せず、アプリを閉じるまで残る
+- キャンバス(`src/components/Board.tsx`)はタブを初めて開いたときにマウントし、他のタブに移っても隠すだけで外さない
 - タブ操作(追加、名前変更、並べ替え、削除)は `src/lib/tabs.ts` の純粋関数にまとめ、Vitest で確かめる
+
+## 描画
+
+- ドキュメントの型と、画面に依らない処理は `src/lib/board.ts` の純粋関数にまとめ、Vitest で確かめる
+  ```
+  Doc = { items: Item[] }        // 配列の順が重なりの順(後ろほど上)
+  Item = { kind: "stroke", id, size: "s" | "m" | "l" | "xl", pts: number[] }   // pts は [x0, y0, x1, y1, ...]
+       | { kind: "image", id, name, x, y, w, h }                             // name は assets/ のファイル名
+  ```
+- 座標はキャンバスの左上を原点とする CSS ピクセル。キャンバスの大きさはウィンドウに合わせ、ウィンドウを変えても描いたものの座標は変えない
+- 線の太さ(CSS ピクセル): S 2、M 3.5、L 5、XL 10。筆圧は使わず、一定の太さで描く
+- 画面への描画(`src/lib/render.ts`)は、変更のたびにドキュメント全体を描き直す。キャンバスの画素は `devicePixelRatio` 倍にする。線は端と角を丸くし、点の中点を通る 2 次ベジェ曲線でつなぐ。点が 1 つの線は丸を描く
+- 線の色はライトで `#1A1816`、ダークで `#EFE9DE`(テーマの文字色)。書き出しはテーマによらずライトの色
+- 入力はキャンバスの `pointerdown` で始め、終わるまで `window` の `pointermove` / `pointerup` / `pointercancel` を見る。主ボタン(`button` 0)だけを扱い、`getCoalescedEvents` があれば間の点も使う
+  - ペン: 押してから離すまでの点を 1 本の線にし、離したときに確定する。動いていない点(前の点と同じ位置)は足さない
+  - 消しゴム: 押している間、消しゴムの位置(と前の位置を結ぶ線分)から「線の太さの半分 + 8px」以内にある線を消す候補にし、候補は薄く表示する。離したときにまとめて消す。画像は消さない
+  - 選択: 押した位置から離した位置までの矩形を選択範囲にする(破線で表示)。ほぼ動かさずに離したら(縦横とも 4px 未満)選択を外す。選択範囲は選択ツールのときだけ表示し、使う
+- 元に戻す履歴: ドキュメントを変えるたび(線の確定、消しゴムの確定、画像の追加、クリア)に、変える前のドキュメントを積む。新しく変えたら「やり直し」の分は捨てる
+- 保存したドキュメントを読むときは `parseDoc` で形を確かめ、合わない項目は落とす。ドキュメント自体の形が合わなければ空のキャンバスにし、「一部のタブを復元できませんでした。空のタブとして開きます。」を出す
 
 ## 保存と復元
 
 - 保存先は app data dir(`~/.local/share/local.inksend.app/`)
-  - `state.json`: タブの並び、名前、選択中のタブ、テーマ、各タブの tldraw ドキュメント(`getSnapshot(store).document`)
-  - `assets/`: 貼った画像のファイル。`state.json` の tldraw アセットは `src` に `asset:<ファイル名>`(tldraw の検証が許すプロトコル) だけを持つ
+  - `state.json`: タブの並び、名前、選択中のタブ、テーマ、各タブのドキュメント(「描画」の節の `Doc`)
+  - `assets/`: 貼った画像のファイル。`state.json` の画像は `name` にファイル名だけを持つ
 - Rust のコマンド
   - `load_state() -> Option<String>`: ファイルがなければ `None`
   - `save_state(json: String)`: 一時ファイルに書いてから名前を変えて置き換える。失敗しても前の `state.json` は残る
 - `state.json` の形は `{ tabs: Tab[], activeId, theme: "light" | "dark" | null, settings, docs: { [tabId]: document }, ocr: { [tabId]: { text, engine, at } } }`(`settings` は「設定」、`ocr` は「文字起こし」の節)。`theme` が `null` なら OS の設定に従う。読み書きの変換は `src/lib/persist.ts` の純粋関数(`serialize` / `parse`)にまとめ、Vitest で確かめる。`parse` は形が合わなければ `null` を返し、`docs` にないタブは空のキャンバスとして扱う
-- フロントはストアの変更を受けて 500ms まとめてから保存する。保存に失敗したら通知を出す
+- フロントはドキュメントの変更を受けて 500ms まとめてから保存する。保存に失敗したら通知を出す
 - 読み込んだ JSON が壊れていたら、そのファイルを `state.broken.json` に退避し、エラーを表示して空のタブ 1 つで始める
 
 ## 画像
 
-- 貼り付け(`Ctrl+V`)とドロップは tldraw の標準処理に任せ、「画像を追加」はファイル選択から `editor.putExternalContent({ type: "files" })` に渡す
-- アセットの保存は自前の `TLAssetStore`(`src/lib/assets.ts`)
-  - `upload`: Rust の `save_asset(bytes, ext)` で `assets/<uuid>.<ext>` に書き、`asset:<ファイル名>`(tldraw の検証が許すプロトコル) を返す
-  - `resolve`: `read_asset(name)` で読んだバイト列から blob URL を作って返す(同じオリジンなので書き出し時にキャンバスが汚染されない)。blob URL はファイル名ごとに使い回す
+- 置き方は 3 つ。どれも画像のファイルを受け取って同じ処理に渡す
+  - 貼り付け(`Ctrl+V`): `window` の `paste` イベントの `clipboardData.files` から画像を取る。入力欄と設定シートの中では扱わない
+  - ドロップ: キャンバスの `dragover` / `drop` で `dataTransfer.files` から画像を取る
+  - 「画像を追加」: ファイル選択
+- 画像ファイルの読み書きは `src/lib/assets.ts`
+  - `saveAsset(file)`: Rust の `save_asset(bytes, ext)` で `assets/<uuid>.<ext>` に書き、ファイル名を返す
+  - `assetUrl(name)`: `read_asset(name)` で読んだバイト列から blob URL を作って返す(同じオリジンなので書き出し時にキャンバスが汚染されない)。blob URL はファイル名ごとに使い回す
   - 使われなくなったファイルは今は消さない
-- 置いた画像は、作成直後(`registerAfterCreateHandler("shape")`、`source === "user"`)に表示範囲の 80% に収まるよう縮小し、表示範囲の中央へ動かす
-- 消しゴムが画像に反応しないようにする
-  - `instance_page_state` の変更前フックで `erasingShapeIds` から画像を除く(消える予告の半透明表示も出ない)
-  - 念のため、消しゴムで消している最中(`eraser.pointing` / `eraser.erasing`)は画像の削除を `registerBeforeDeleteHandler` で止める。元に戻すやクリアによる削除は止めない
-- 貼った画像の縮小と中央寄せは、ユーザー操作で新しく作られた画像だけに行う(やり直しで再作成された画像は動かさない)
-- クリア: 「画像も消す」が OFF なら画像以外、ON ならページ上の全図形を消す。`markHistoryStoppingPoint` を置いてから消すので `Ctrl+Z` で戻せる。チェックは React の状態だけに持ち、保存しない
+- 置いた画像は、表示範囲の 80% に収まるよう縮小し(拡大はしない)、表示範囲の中央に置く(`src/lib/geometry.ts` の `fitCentered`)。複数のファイルは 1 回の変更としてまとめて置く
+- 画像は移動、拡大縮小、削除できない。消すときは「画像も消す」を ON にしてクリアする
+- クリア: 「画像も消す」が OFF なら線だけ、ON なら全部を消す。OFF でも線がなく画像だけなら全部を消す(`clearsImages`)。消すものがなければ何もしない。履歴に積むので `Ctrl+Z` で戻せる。チェックは React の状態だけに持ち、保存しない
 - 画像コピー
-  - 対象は選択中の図形、なければページ上の全図形
-  - `editor.toImage(ids, { format: "png", background: false, darkMode: false, padding: 32 })` で透過 PNG を作る。ダーク表示中でも線は明るい背景向けの色で書き出す
+  - 対象の範囲は、選択範囲があればその矩形をそのまま切り抜く。なければ全部の線と画像を囲む矩形(線は太さの半分を含む)に余白 32px を足す。範囲に入る線も画像もなければ「描画がありません」
+  - 透過 PNG を `src/lib/render.ts` の `exportPng(doc, rect)` で作る。画素は CSS ピクセルの 2 倍。ダーク表示中でも線は明るい背景向けの色で書き出す
   - 背景が白のときは、同じ大きさのキャンバスに白を塗ってから重ねる(`src/lib/png.ts`)
   - クリップボードへの書き込みは Rust の `copy_png(bytes)`。Wayland では `wl-copy --type image/png` に標準入力で渡す
   - 背景は設定の `copyBg`(白 / 透過)に従う
@@ -62,8 +81,7 @@
   settings: {
     copyBg: "white" | "transparent",     // 既定 white
     ocrBg: "white" | "transparent",      // 既定 white
-    ndlMode: "oneshot" | "resident",     // 既定 oneshot(文字起こしのたびに起動して終了)
-    engine: "ndl" | <モデルの id>,        // 既定 ndl。消えたモデルを指していたら ndl に戻す
+    engine: "sarashina" | <モデルの id>, // 既定 sarashina。知らない id(消えたモデル、以前の "ndl")なら sarashina に戻す
     servers: [{ id, name, url, models: [{ id, label, model, prompt, effort, budget }] }],
     pad: { ek1, ek2, ek3, ek4, sideLow, sideUp },  // 各 { act, mode }。「ペンとタブレットのボタン」の節
     fitTablet: boolean                             // 既定 true。「タブレットの範囲」の節
@@ -74,7 +92,7 @@
   - `budget`: `reasoning_budget_tokens` の値。`null` なら送らない
 - シートの中身
   - 画像の背景: 「画像コピー」と「文字起こし」をそれぞれ白 / 透過で選ぶ
-  - NDLOCR-Lite の起動のしかた: 「文字起こしのたびに起動」/「常駐」
+  - Sarashina: 専用 API キーの登録・削除とサンプル画像の接続テスト
   - ペンとタブレット: 6 つのボタンの割り当てと ExpressKey の状態(「ペンとタブレットのボタン」の節)、「タブレットの範囲をこのウィンドウに合わせる」の オン / オフ(「タブレットの範囲」の節)
   - モデルプロバイダー: サーバーの追加・編集・削除(名前、URL、API キー)。サーバーの下にモデルを追加・削除し、モデルごとに effort を選び、接続テストを押せる。モデルはテンプレート(PaddleOCR-VL 0.9B、Qwen3-VL 4B、Qwen3-VL 8B、自分で入力)から作り、表示名、サーバー上のモデル名、指示文を直せる
 - 文字起こしで使うモデルの選択(`engine`)は、文字起こしパネルの「使うモデル」で行う
@@ -83,46 +101,35 @@
 
 - API キーは `state.json` に入れない。Rust 側で `keyring` クレート(4 系、`v1` 機能。Linux では Secret Service)に、サービス名 `local.inksend.app`、ユーザー名をサーバーの id として保存する
 - 資格情報ストアが使えないときは、Rust のメモリ上の表に入れ、アプリを閉じるまで使う。設定画面には「資格情報ストアを使えないため、アプリを閉じるまでだけ覚えます」と出す
+- Sarashina のキーは別のサービス名 `local.inksend.app.sarashina` で保存する。`set_sarashina_key`、`delete_sarashina_key`、`sarashina_key_status` はこのキーだけを扱い、汎用のコマンドは参照できない
 - Rust のコマンド
   - `set_api_key(server_id, key) -> "keyring" | "memory"`: 保存先を返す
   - `delete_api_key(server_id)`、`has_api_key(server_id) -> bool`
   - `llm_chat(server_id, url, body) -> String`: `<url>/v1/chat/completions` に `body`(JSON 文字列)を POST し、`choices[0].message.content` を返す。キーがあれば `Authorization: Bearer` を付ける。タイムアウトは 120 秒。2xx 以外はステータスと本文の先頭をエラーにする
-- 送る本文はフロントの純粋関数 `chatBody(model, imageDataUrl)`(`src/lib/settings.ts`)で作る: `model`、`messages`(指示文と画像の `image_url`)、`temperature: 0`。`effort` が `off` 以外なら `reasoning_effort`、`budget` があれば `reasoning_budget_tokens` を足す
+- 登録したサーバーに送る本文はフロントの純粋関数 `chatBody(model, imageDataUrl)`(`src/lib/settings.ts`)で作る: `model`、`messages`(指示文と画像の `image_url`)、`temperature: 0`。`effort` が `off` 以外なら `reasoning_effort`、`budget` があれば `reasoning_budget_tokens` を足す
 - 接続テスト: 「InkSend 123」と書いたサンプル画像(`src/lib/sample.ts` でキャンバスに描いて PNG にする)を送り、返ってきた文字に「123」が入っていれば成功とする
+- `test_sarashina` と `ocr_sarashina` は PNG を受け取り、Rust が [Sarashina Chat Completions API](https://docs.sarashina.ai/api-reference/chat-completions) に送る。送信先は `https://api.sarashina.ai/v1/chat/completions`、モデルは `sarashina3.2v-nano-thinking` に固定する。認証は Bearer とし、リダイレクトはたどらない。画像は Base64 のデータ URL として `image_url` に入れ、`choices[0].message.content` から原文を取得する。エラーにはキー、画像、応答本文を含めない。`429` は `Retry-After` の秒数があれば表示する
 
 ## 文字起こし
 
 - 画面
-  - 文字起こしが ON のときだけ、キャンバスの右に幅 340px のパネル(`src/components/OcrPanel.tsx`)を出す。見出し「読み取ったテキスト」とタブ名、最後に読み取ったエンジンと時刻、「使うモデル」の選択(NDLOCR-Lite と、登録したサーバーの各モデル)、結果の欄(編集できる)、「結果を消す」、「テキストをコピー」
+  - 文字起こしが ON のときだけ、キャンバスの右に幅 340px のパネル(`src/components/OcrPanel.tsx`)を出す。見出し「読み取ったテキスト」とタブ名、最後に読み取ったエンジンと時刻、「使うモデル」の選択(Sarashina Vision、登録したサーバーの各モデル)、結果の欄(編集できる)、「結果を消す」、「テキストをコピー」。Sarashina Vision を選ぶと送信先を表示する
   - 右下に進み具合(`src/components/OcrStatus.tsx`)。見た目はデモに合わせる
 - 結果の保存: `state.json` に `ocr: { [tabId]: { text, engine, at } }` を足す。`engine` は表示名、`at` は ISO 時刻。編集したらすぐ書き換えて自動保存する。タブを消したらその結果も消える(`serialize` が知らないタブの結果を落とす)。読み込み時の補正は `src/lib/persist.ts`
 - 実行の流れ(`src/App.tsx`)
-  1. 対象は画像コピーと同じ(選択中の図形、なければ全図形)。何もなければ「描画がありません」
-  2. `toImage` で PNG にし、`settings.ocrBg` が白なら白を敷く
+  1. 対象の範囲は画像コピーと同じ(選択範囲、なければ全体)。何もなければ「描画がありません」
+  2. `exportPng` で PNG にする。`settings.ocrBg` が白なら白を敷く。Sarashina Vision では画像の寸法調整とあわせて背景を反映する
   3. エンジンで分ける
-     - 外部モデル: `chatBody` で本文を作り、`ocr_llm(serverId, url, body)` を呼ぶ
-     - NDLOCR-Lite: `ocr_ndl(png, resident)` を呼ぶ(「NDLOCR-Lite」の節)。`resident` は `settings.ndlMode` が常駐かどうか
+     - 登録したサーバーのモデル: `chatBody` で本文を作り、`ocr_llm(serverId, url, body)` を呼ぶ
+     - Sarashina Vision: 縦横比を保った縮小や余白の追加で、50,176〜2,304,000 画素、幅と高さの比 1:200〜200:1 に収める。`ocr_sarashina` は専用キーの登録、PNG の寸法、Base64 化した画像を含む本文の上限 4 MiB を確認してから送信する。画像の寸法や本文のサイズが制限を満たさなければ、選択範囲の変更を案内する
   4. 返った文字を前後の空白を除いて見る。空なら「文字を読み取れませんでした」を失敗として出し、前の結果を残す。空でなければ、実行を始めたタブの結果を置き換える。そのタブが消えていれば捨てる
-- 同時に動かせるのは 1 件。Rust 側は今の処理を 1 つだけ持ち(`tauri::async_runtime::spawn` したタスクの `AbortHandle`)、`cancel_ocr()` で止める。止めたタスクの子プロセスは `kill_on_drop` で終わる。止められた呼び出しは「中止しました」のエラーを返し、フロントは中止として扱う
+- 同時に動かせる文字起こしは 1 件。Rust 側は今の処理を 1 つだけ持ち(`tokio::spawn` したタスクの `AbortHandle`)、`cancel_ocr()` で止める。止められた呼び出しは「中止しました」のエラーを返し、フロントは中止として扱う
 - フロントは処理ごとに番号を振り、今の番号と違う結果は捨てる
-- 中止するとき: 「中止」ボタン、文字起こしを OFF にしたとき、「使うモデル」を変えたとき(後の 2 つは通知を出す)
-- 進み具合の表示: タブ名、エンジン名、段階名(「画像を準備中」「サーバーに送信中」「NDLOCR-Lite で読み取り中」)。割合は測れないので出さず、動き続ける棒にする。完了は 4 秒で消え、別のタブで始めたものなら押すとそのタブへ移る。中止は 2.5 秒で消える。失敗は「閉じる」「再試行」を押すまで残る
+- 中止するとき: 「中止」ボタンを押したとき、文字起こしを OFF にしたとき、「使うモデル」を変えたとき、実行元のタブを閉じたとき。文字起こしを OFF にするかモデルを変えた場合は通知を出す
+- 進み具合の表示: タブ名、エンジン名、段階名(「画像を準備中」「サーバーに送信中」)。割合は測れないので出さず、動き続ける棒にする。完了は 4 秒で消え、別のタブで始めたものなら押すとそのタブへ移る。中止は 2.5 秒で消える。失敗は「閉じる」「再試行」を押すまで残る
 - テキストのコピーは Rust の `copy_text(text)`(`wl-copy --type text/plain`)
 - 段階名や結果の扱いなど、画面に依らない部分は `src/lib/ocr.ts` の純粋関数にして Vitest で確かめる
 - パネルの欄を手で直したら、そのタブの結果の `text` を書き換える。結果がまだなければ `engine` を「手入力」として作る。メタ行は「エンジン名・時刻(時:分)」、結果がなければ「まだ文字起こししていません」
-
-## NDLOCR-Lite
-
-- 中身は ndlocr-lite 2.0.0(CC BY 4.0)を呼ぶ小さな Python ワーカー。ファイルは `src-tauri/ndl/` に置き、Tauri のリソース(`bundle.resources`)としてアプリに入れる
-  - `pyproject.toml`: `ndlocr-lite==2.0.0` を固定。`uv.lock` も入れる
-  - `worker.py`: 検出器と 3 つの認識器を 1 回だけ読み込み、標準入力から画像のパスを 1 行ずつ受け取り、標準出力へ `{"text": ...}` か `{"error": ...}` を 1 行の JSON で返す。ライブラリの出力は標準エラーへ回す。透過の画像は白に重ねてから読む
-- 起動は `uv run --frozen --quiet --project <リソースのndl> <リソースのndl>/worker.py`。`UV_PROJECT_ENVIRONMENT` を app data dir の `ndl-venv` にして、仮想環境をリソースの外に作る。標準エラーは app data dir の `ndl.log` に書く
-- 初回は uv が依存パッケージを、ワーカーがモデル(約 157MB)を `~/.cache/ndlocr-lite/models/v2` へ落とす。2 回目からは通信しない。`uv` が見つからなければ「uv が見つかりません。NDLOCR-Lite を使うには uv を入れてください」を返す
-- Rust の `ocr_ndl(png, resident)`: PNG は生の本文で、`resident` はヘッダー `x-resident: 1` で渡す。PNG を一時ファイルに書いてワーカーにパスを渡し、1 行読んで返す。一時ファイルは終わったら消す(中止されても消す)
-  - 毎回起動(`resident` が偽): 1 件ごとに起動して、読み終えたら終わらせる
-  - 常駐: ワーカーを Rust の状態に 1 つ持ち、使い回す。使っている間は状態から取り出しておき、読み終えたら戻す。中止されたらそのワーカーは `kill_on_drop` で終わる(次は起動し直す)
-  - ワーカーが答えずに終わったら「NDLOCR-Lite が途中で終了しました。詳しくは ndl.log を見てください」
-- `stop_ndl()`: 常駐のワーカーを止める。フロントは、文字起こしを OFF にしたときと「使うモデル」を外部モデルに変えたときに呼ぶ。アプリの終了時(`RunEvent::Exit`)は Rust が止める
 
 ## ペンとタブレットのボタン
 
@@ -142,9 +149,9 @@
 ### サイドスイッチ
 
 - 押下と解放は ExpressKey と同じく Rust が evdev から読む(下の「evdev」)。WebKitGTK はペンをマウス(`pointerType: "mouse"`)として渡し、下のスイッチは中ボタン(`button` 1、`buttons` 4)として届くが、上のスイッチは届かないため
-- ポインターイベント側では、tldraw に主ボタン(ペン先)の操作だけを渡す。ペンとマウスは区別できないので、どちらにも同じ扱いをする。`window` のキャプチャ段階で `pointerdown` / `pointermove` / `pointerup` / `pointercancel` を見て、判断は `src/lib/pad.ts` の純粋関数 `penStep`(状態は `{ side, tip }`)にまとめる
-  - `button` が 0 以外の `pointerdown` は止め、「スイッチで始まった操作」に入る(tldraw に中ボタンでの移動や右ボタンの処理をさせない)
-  - その操作の途中で `pointermove` の `buttons` に 1 が加わったら(スイッチを押したままペン先が付いた)、`button: 0` の `pointerdown` を作って同じ要素に送る。1 が消えたら `pointerup` を作って送る。ブラウザはボタンの組み合わせの変化を `pointermove` でしか伝えないため、こうしないと tldraw が線を描き始めない
+- ポインターイベント側では、キャンバスに主ボタン(ペン先)の操作だけを渡す。ペンとマウスは区別できないので、どちらにも同じ扱いをする。`window` のキャプチャ段階で `pointerdown` / `pointermove` / `pointerup` / `pointercancel` を見て、判断は `src/lib/pad.ts` の純粋関数 `penStep`(状態は `{ side, tip }`)にまとめる
+  - `button` が 0 以外の `pointerdown` は止め、「スイッチで始まった操作」に入る
+  - その操作の途中で `pointermove` の `buttons` に 1 が加わったら(スイッチを押したままペン先が付いた)、`button: 0` の `pointerdown` を作って同じ要素に送る。1 が消えたら `pointerup` を作って送る。ブラウザはボタンの組み合わせの変化を `pointermove` でしか伝えないため、こうしないとキャンバスが線を描き始めない
   - その操作の途中の `pointerup` は、ペン先が付いているときの `button: 0` のもの(ペン先が離れた)なら通す。それ以外は止め、`button` が 0 以外なら操作を終える。ペン先が付いたままなら `pointerup` を作って送る
   - 次の `pointerdown` と `pointercancel` で状態を戻す
 - `contextmenu` は、入力欄(`input` / `textarea`)の上以外では出さない
@@ -181,7 +188,5 @@
 3. 設定とモデルプロバイダー、API キー
 4. 文字起こし(外部 llama.cpp、NDLOCR-Lite)
 5. ペンとタブレットのボタン
-
-## tldraw のライセンス
-
-`tauri://localhost` は開発環境とみなされ、キーなしで動く見込み(spec 2 章)。
+6. 描画の自前実装: tldraw をやめ、Canvas 2D で描く(spec 3 章)
+7. NDLOCR-Lite を外す: 手書きの精度が実用にならなかったため(spec 8.8)。文字起こしは Sarashina Vision と登録したサーバーのモデルで行う

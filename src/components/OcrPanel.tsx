@@ -1,4 +1,4 @@
-import { EngineOption, OcrResult, metaLine } from "../lib/ocr";
+import { EngineOption, OcrResult, SARASHINA_ID, metaLine } from "../lib/ocr";
 
 type Props = {
   tabName: string;
@@ -13,6 +13,7 @@ type Props = {
 
 /** 文字起こしの結果パネル（文字起こしが ON のときだけ出す） */
 export function OcrPanel({ tabName, result, options, engine, onEngine, onEdit, onClear, onCopy }: Props) {
+  const sarashina = engine === SARASHINA_ID;
   return (
     <aside className="ocr" aria-label="読み取ったテキスト">
       <div className="ocr-head">
@@ -24,13 +25,14 @@ export function OcrPanel({ tabName, result, options, engine, onEngine, onEdit, o
       <div className="ocr-body">
         <div className="engine">
           <label htmlFor="ocr-engine">使うモデル</label>
-          <select id="ocr-engine" value={engine} onChange={(e) => onEngine(e.target.value)}>
+          <select id="ocr-engine" value={engine} aria-describedby={sarashina ? "ocr-send-note" : undefined} onChange={(e) => onEngine(e.target.value)}>
             {options.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.label}
               </option>
             ))}
           </select>
+          {sarashina && <p id="ocr-send-note" className="meta">文字起こしを実行すると画像を Sarashina に送信します。</p>}
         </div>
         <textarea
           value={result?.text ?? ""}

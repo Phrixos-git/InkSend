@@ -11,9 +11,8 @@ import {
   readReply,
   CANCELLED,
   MANUAL,
-  NDL_ID,
-  NDL_LABEL,
   NO_TEXT,
+  SARASHINA_LABEL,
   STAGE_LABEL,
 } from './ocr'
 import { defaultSettings, type Model, type Server, type Settings } from './settings'
@@ -37,9 +36,10 @@ const server = (id: string, name: string, models: Model[]): Server => ({
 const settings = (...servers: Server[]): Settings => ({ ...defaultSettings(), servers })
 
 describe('engineOptions', () => {
-  it('lists NDLOCR-Lite first and nothing else without servers', () => {
-    expect(engineOptions(defaultSettings())).toEqual([{ id: NDL_ID, label: NDL_LABEL }])
-    expect(engineOptions(settings())).toEqual([{ id: 'ndl', label: 'NDLOCR-Lite' }])
+  it('lists the built-in choices even without servers', () => {
+    expect(engineOptions(defaultSettings())).toEqual([
+      { id: 'sarashina', label: 'Sarashina Vision' },
+    ])
   })
 
   it('lists every model of every server after it, labelled with the server name', () => {
@@ -48,7 +48,7 @@ describe('engineOptions', () => {
       server('s2', 'Ollama', [model('m3', 'Gemma')]),
     )
     expect(engineOptions(s)).toEqual([
-      { id: 'ndl', label: 'NDLOCR-Lite' },
+      { id: 'sarashina', label: 'Sarashina Vision' },
       { id: 'm1', label: 'Qwen（LM Studio）' },
       { id: 'm2', label: 'Paddle（LM Studio）' },
       { id: 'm3', label: 'Gemma（Ollama）' },
@@ -59,18 +59,15 @@ describe('engineOptions', () => {
 describe('engineLabel', () => {
   const s = settings(server('s1', 'LM Studio', [model('m1', 'Qwen')]))
 
-  it('names the ndl engine', () => {
-    expect(engineLabel(s, 'ndl')).toBe(NDL_LABEL)
-    expect(engineLabel(s, NDL_ID)).toBe('NDLOCR-Lite')
-  })
-
   it('names a known model without the server name', () => {
     expect(engineLabel(s, 'm1')).toBe('Qwen')
+    expect(engineLabel(s, 'sarashina')).toBe('Sarashina Vision')
   })
 
-  it('falls back to NDLOCR-Lite for unknown ids', () => {
-    expect(engineLabel(s, 'gone')).toBe(NDL_LABEL)
-    expect(engineLabel(settings(), 'm1')).toBe('NDLOCR-Lite')
+  it('falls back to Sarashina Vision for unknown ids', () => {
+    expect(engineLabel(s, 'gone')).toBe(SARASHINA_LABEL)
+    expect(engineLabel(s, 'ndl')).toBe(SARASHINA_LABEL)
+    expect(engineLabel(settings(), 'm1')).toBe('Sarashina Vision')
   })
 })
 
@@ -88,7 +85,7 @@ describe('readReply', () => {
 })
 
 describe('normalizeOcr', () => {
-  const hit = { text: 'abc', engine: 'NDLOCR-Lite', at: '2024-01-02T03:04:05.000Z' }
+  const hit = { text: 'abc', engine: 'Sarashina Vision', at: '2024-01-02T03:04:05.000Z' }
 
   it('keeps the results of the given tabs', () => {
     expect(normalizeOcr({ a: hit }, ['a', 'b'])).toEqual({ a: hit })
@@ -110,7 +107,7 @@ describe('normalizeOcr', () => {
       { ...hit, text: 1 },
       { ...hit, engine: null },
       { ...hit, at: 0 },
-      { text: 'abc', engine: 'NDLOCR-Lite' },
+      { text: 'abc', engine: 'Sarashina Vision' },
       { text: 'abc' },
     ]
     for (const value of broken) expect(normalizeOcr({ a: value }, ['a'])).toEqual({})
@@ -126,7 +123,6 @@ describe('STAGE_LABEL', () => {
     expect(STAGE_LABEL).toEqual({
       prepare: '画像を準備中',
       send: 'サーバーに送信中',
-      ndl: 'NDLOCR-Lite で読み取り中',
     })
   })
 })
@@ -154,7 +150,7 @@ describe('formatAt', () => {
 describe('metaLine', () => {
   it('joins the engine and the time', () => {
     const at = new Date(2026, 11, 5, 14, 30).toISOString()
-    expect(metaLine({ text: 'x', engine: 'NDLOCR-Lite', at })).toBe('NDLOCR-Lite・14:30')
+    expect(metaLine({ text: 'x', engine: 'Sarashina Vision', at })).toBe('Sarashina Vision・14:30')
   })
 
   it('says nothing has been read yet without a result', () => {

@@ -1,7 +1,6 @@
 import { type Pad, defaultPad, normalizePad } from './pad'
 
 export type Bg = 'white' | 'transparent'
-export type NdlMode = 'oneshot' | 'resident'
 export type Effort = 'off' | 'none' | 'low' | 'medium' | 'high'
 
 export type Model = {
@@ -23,7 +22,6 @@ export type Server = {
 export type Settings = {
   copyBg: Bg
   ocrBg: Bg
-  ndlMode: NdlMode
   engine: string
   servers: Server[]
   pad: Pad
@@ -31,8 +29,8 @@ export type Settings = {
 }
 
 export const BGS: readonly Bg[] = ['white', 'transparent']
-export const NDL_MODES: readonly NdlMode[] = ['oneshot', 'resident']
 export const EFFORTS: readonly Effort[] = ['off', 'none', 'low', 'medium', 'high']
+export const SARASHINA_ID = 'sarashina'
 
 export const CUSTOM_KEY = 'custom'
 export const CUSTOM_LABEL = '新しいモデル'
@@ -59,7 +57,7 @@ const budgetTokens = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
 export function defaultSettings(): Settings {
-  return { copyBg: 'white', ocrBg: 'white', ndlMode: 'oneshot', engine: 'ndl', servers: [], pad: defaultPad(), fitTablet: true }
+  return { copyBg: 'white', ocrBg: 'white', engine: SARASHINA_ID, servers: [], pad: defaultPad(), fitTablet: true }
 }
 
 export function newModel(id: string, key: string): Model {
@@ -131,15 +129,14 @@ export function normalizeSettings(x: unknown): Settings {
   const d = defaultSettings()
   if (!isRecord(x)) return d
   const serverIds = new Set<string>()
-  const modelIds = new Set<string>()
+  const modelIds = new Set<string>([SARASHINA_ID])
   const servers = (Array.isArray(x.servers) ? x.servers : [])
     .map((s) => normalizeServer(s, serverIds, modelIds))
     .filter((s): s is Server => s !== null)
-  const engine = typeof x.engine === 'string' && modelIds.has(x.engine) ? x.engine : 'ndl'
+  const engine = typeof x.engine === 'string' && modelIds.has(x.engine) ? x.engine : SARASHINA_ID
   return {
     copyBg: oneOf(x.copyBg, BGS, d.copyBg),
     ocrBg: oneOf(x.ocrBg, BGS, d.ocrBg),
-    ndlMode: oneOf(x.ndlMode, NDL_MODES, d.ndlMode),
     engine,
     servers,
     pad: normalizePad(x.pad),
